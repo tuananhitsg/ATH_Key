@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const stored = localStorage.getItem("color-scheme");
+        if (stored === "light" || stored === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = stored;
+        }
+        const accent = localStorage.getItem("accent-color");
+        if (
+          accent === "blue" ||
+          accent === "teal" ||
+          accent === "green" ||
+          accent === "purple" ||
+          accent === "pink" ||
+          accent === "red" ||
+          accent === "orange" ||
+          accent === "slate"
+        ) {
+          document.documentElement.dataset.accent = accent;
+        }
+      } catch {}
+    </script>
+    <title>AthKey</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

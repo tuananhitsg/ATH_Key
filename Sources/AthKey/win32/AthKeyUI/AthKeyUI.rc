@@ -1,0 +1,37 @@
+#include "resource.h"
+#include <windows.h>
+
+#pragma code_page(65001)
+
+IDI_UI_APP_ICON ICON "..\\AthKey\\AthKey\\icon.ico"
+IDI_UI_ICON_VI  ICON "..\\AthKey\\AthKey\\StatusViet.ico"
+IDI_UI_ICON_EN  ICON "..\\AthKey\\AthKey\\StatusEng.ico"
+
+1 VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "AthKey"
+            VALUE "FileDescription", "AthKey - Cài đặt"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "AthKeyUI.exe"
+            VALUE "LegalCopyright", "Copyright (C) 2019 - Mai Vũ Tuyên"
+            VALUE "OriginalFilename", "AthKeyUI.exe"
+            VALUE "ProductName", "AthKey"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

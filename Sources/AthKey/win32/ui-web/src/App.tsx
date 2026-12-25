@@ -1,0 +1,546 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Sidebar } from "./components/Sidebar";
+import { buildBackgroundCssVars, resolveBackgroundSettings } from "./lib/background";
+import {
+  consumeInitialState,
+  getMediaUrl,
+  getState,
+  isWebViewHost,
+  notifyUiReady,
+  onEvent,
+  patchConfig,
+  previewBadge,
+  resetDefaults
+} from "./lib/ipc";
+import { applyAccentColor, applyThemeMode, getSystemIsDark } from "./lib/theme";
+import { ConvertToolPage } from "./pages/ConvertToolPage";
+import { GeneralPage } from "./pages/GeneralPage";
+import { MacrosPage } from "./pages/MacrosPage";
+import { SmartSwitchPage } from "./pages/SmartSwitchPage";
+import { SystemPage } from "./pages/SystemPage";
+import type {
+  AppConfig,
+  CoreState,
+  DeepPartial,
+  MacrosFile,
+  SmartSwitchConfig,
+  TabId,
+  ThemeMode,
+  UiConfig
+} from "./types/athkey";
+
+const VALID_TABS: TabId[] = ["general", "smart-switch", "macros", "convert", "system"];
+const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
+const SIDEBAR_AUTO_COLLAPSE_QUERY = "(max-width: 760px)";
+
+const TAB_TITLES: Record<TabId, string> = {
+  general: "Bộ gõ",
+  "smart-switch": "Ứng dụng",
+  macros: "Gõ tắt",
+  convert: "Chuyển mã",
+  system: "Hệ thống"
+};
+
+function readInitialTab(): TabId {
+  const raw = new URLSearchParams(window.location.search).get("tab") ?? "general";
+  return VALID_TABS.includes(raw as TabId) ? (raw as TabId) : "general";
+}
+
+function readStoredSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveStoredSidebarCollapsed(isCollapsed: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, isCollapsed ? "true" : "false");
+  } catch {
+  }
+}
+
+function readIsNarrowViewport(): boolean {
+  return window.matchMedia(SIDEBAR_AUTO_COLLAPSE_QUERY).matches;
+}
+
+function mergeUiPatch(
+  base: DeepPartial<UiConfig> | null,
+  incoming: DeepPartial<UiConfig>
+): DeepPartial<UiConfig> {
+  const merged: DeepPartial<UiConfig> = {
+    ...(base ?? {}),
+    ...incoming
+  };
+  if (base?.floatingBadge || incoming.floatingBadge) {
+    merged.floatingBadge = {
+      ...(base?.floatingBadge ?? {}),
+      ...(incoming.floatingBadge ?? {})
+    };
+  }
+  return merged;
+}
+
+function applyUiPatchToState(current: UiConfig, patch: DeepPartial<UiConfig>): UiConfig {
+  const { floatingBadge: badgePatch, ...rest } = patch;
+  const next: UiConfig = {
+    ...current,
+    ...(rest as Partial<UiConfig>)
+  };
+  if (badgePatch) {
+    next.floatingBadge = {
+      ...current.floatingBadge,
+      ...badgePatch
+    };
+  }
+  return next;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>(readInitialTab);
+  const [pendingScrollSection, setPendingScrollSection] = useState<string | null>(null);
+  const [isUserCollapsed, setIsUserCollapsed] = useState(readStoredSidebarCollapsed);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(readIsNarrowViewport);
+  const [isNarrowOverlayOpen, setIsNarrowOverlayOpen] = useState(false);
+  const [isSystemDark, setIsSystemDark] = useState(getSystemIsDark);
+  const [state, setState] = useState<CoreState | null>(() => consumeInitialState());
+  const [isConnected, setIsConnected] = useState(() => !isWebViewHost() || Boolean(state));
+  const [toastText, setToastText] = useState("");
+  const toastTimerRef = useRef<number | null>(null);
+  const uiPatchSeqRef = useRef(0);
+  const pendingUiPatchRef = useRef<DeepPartial<UiConfig> | null>(null);
+  const uiPatchTimerRef = useRef<number | null>(null);
+  const hasStateRef = useRef(Boolean(state));
+  const needsRefreshRef = useRef(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia(SIDEBAR_AUTO_COLLAPSE_QUERY);
+    const handleViewportChange = () => {
+      setIsNarrowViewport(mq.matches);
+      setIsNarrowOverlayOpen(false);
+    };
+    mq.addEventListener("change", handleViewportChange);
+    return () => mq.removeEventListener("change", handleViewportChange);
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleThemeChange = () => setIsSystemDark(mq.matches);
+    mq.addEventListener("change", handleThemeChange);
+    return () => mq.removeEventListener("change", handleThemeChange);
+  }, []);
+
+  useEffect(() => {
+    hasStateRef.current = Boolean(state);
+  }, [state]);
+
+  useEffect(() => {
+    if (state) {
+      applyThemeMode(state.config.ui.theme);
+      applyAccentColor(state.config.ui.accentColor);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.title = `${TAB_TITLES[activeTab]} — AthKey`;
+  }, [activeTab]);
+
+  const showToast = useCallback((message: string) => {
+    setToastText(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastText("");
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const loadCoreState = useCallback(() => {
+    getState()
+      .then((next) => {
+        setState(next);
+        applyThemeMode(next.config.ui.theme);
+        applyAccentColor(next.config.ui.accentColor);
+      })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : String(err));
+      });
+  }, [showToast]);
+
+  useEffect(() => {
+    const unsubInitial = onEvent("initial_state", (next) => {
+      setIsConnected(true);
+      setState(next);
+      hasStateRef.current = true;
+      needsRefreshRef.current = false;
+      applyThemeMode(next.config.ui.theme);
+      applyAccentColor(next.config.ui.accentColor);
+    });
+    const unsubConn = onEvent("core_connected", () => {
+      setIsConnected(true);
+      if (!hasStateRef.current || needsRefreshRef.current) {
+        needsRefreshRef.current = false;
+        loadCoreState();
+      }
+    });
+    const unsubDisc = onEvent("core_disconnected", () => {
+      setIsConnected(false);
+      needsRefreshRef.current = true;
+    });
+    const unsubLang = onEvent("language_changed", (data) => {
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              config: {
+                ...prev.config,
+                typing: { ...prev.config.typing, language: data.language, codeTable: data.codeTable }
+              }
+            }
+          : prev
+      );
+    });
+    const unsubLearned = onEvent("smart_switch_learned", (data) => {
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              config: {
+                ...prev.config,
+                smartSwitch: {
+                  ...prev.config.smartSwitch,
+                  apps: {
+                    ...prev.config.smartSwitch.apps,
+                    [data.exeName]: { language: data.language, codeTable: data.codeTable }
+                  }
+                }
+              }
+            }
+          : prev
+      );
+    });
+    const unsubNav = onEvent("navigate_tab", (data) => {
+      if (VALID_TABS.includes(data.tab)) {
+        setActiveTab(data.tab);
+        setPendingScrollSection(null);
+        setIsNarrowOverlayOpen(false);
+      }
+    });
+
+    if (!isWebViewHost() && !hasStateRef.current) {
+      loadCoreState();
+    }
+    notifyUiReady();
+
+    return () => {
+      unsubInitial();
+      unsubConn();
+      unsubDisc();
+      unsubLang();
+      unsubLearned();
+      unsubNav();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (uiPatchTimerRef.current !== null) {
+        window.clearTimeout(uiPatchTimerRef.current);
+        uiPatchTimerRef.current = null;
+      }
+      if (pendingUiPatchRef.current) {
+        const trailingPatch = pendingUiPatchRef.current;
+        pendingUiPatchRef.current = null;
+        void patchConfig({ ui: trailingPatch });
+      }
+    };
+  }, [loadCoreState]);
+
+  const applyUiLivePatch = useCallback(
+    (uiPatch: DeepPartial<UiConfig>) => {
+      uiPatchSeqRef.current += 1;
+      const sentSeq = uiPatchSeqRef.current;
+      pendingUiPatchRef.current = mergeUiPatch(pendingUiPatchRef.current, uiPatch);
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              config: {
+                ...prev.config,
+                ui: applyUiPatchToState(prev.config.ui, uiPatch)
+              }
+            }
+          : prev
+      );
+      if (uiPatchTimerRef.current !== null) {
+        window.clearTimeout(uiPatchTimerRef.current);
+      }
+      uiPatchTimerRef.current = window.setTimeout(() => {
+        uiPatchTimerRef.current = null;
+        const queued = pendingUiPatchRef.current;
+        pendingUiPatchRef.current = null;
+        if (!queued) {
+          return;
+        }
+        patchConfig({ ui: queued })
+          .then((res) => {
+            if (uiPatchSeqRef.current === sentSeq) {
+              setState((prev) => (prev ? { ...prev, config: res.config } : prev));
+            }
+          })
+          .catch((err) => {
+            showToast(err instanceof Error ? err.message : String(err));
+          });
+      }, 140);
+    },
+    [showToast]
+  );
+
+  const applyPatch = useCallback(
+    async (patch: DeepPartial<AppConfig>, message?: string) => {
+      try {
+        let mergedPatch: DeepPartial<AppConfig> = patch;
+        if (uiPatchTimerRef.current !== null || pendingUiPatchRef.current) {
+          if (uiPatchTimerRef.current !== null) {
+            window.clearTimeout(uiPatchTimerRef.current);
+            uiPatchTimerRef.current = null;
+          }
+          const queued = pendingUiPatchRef.current;
+          pendingUiPatchRef.current = null;
+          uiPatchSeqRef.current += 1;
+          if (queued) {
+            mergedPatch = {
+              ...patch,
+              ui: mergeUiPatch(queued, patch.ui ?? {})
+            };
+          }
+        }
+        const sentSeq = uiPatchSeqRef.current;
+        const res = await patchConfig(mergedPatch);
+        if (uiPatchSeqRef.current === sentSeq) {
+          setState((prev) => (prev ? { ...prev, config: res.config } : prev));
+        }
+        if (mergedPatch.ui?.theme) {
+          applyThemeMode(mergedPatch.ui.theme as ThemeMode);
+        }
+        if (mergedPatch.ui?.accentColor) {
+          applyAccentColor(mergedPatch.ui.accentColor);
+        }
+        if (message) {
+          showToast(message);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [showToast]
+  );
+
+  const handleQuickToggleLanguage = useCallback(async () => {
+    if (!state) return;
+    const nextLang = state.config.typing.language ? 0 : 1;
+    await applyPatch(
+      { typing: { language: nextLang } },
+      nextLang ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh"
+    );
+    if (state.config.ui.floatingBadge.enabled) {
+      await previewBadge(nextLang);
+    }
+  }, [state, applyPatch]);
+
+  const handleSmartSwitchChange = useCallback((next: SmartSwitchConfig) => {
+    setState((prev) =>
+      prev ? { ...prev, config: { ...prev.config, smartSwitch: next } } : prev
+    );
+  }, []);
+
+  const handleMacrosChange = useCallback((next: MacrosFile) => {
+    setState((prev) => (prev ? { ...prev, macros: next } : prev));
+  }, []);
+
+  const handleConfigChange = useCallback((next: AppConfig) => {
+    if (uiPatchTimerRef.current !== null) {
+      window.clearTimeout(uiPatchTimerRef.current);
+      uiPatchTimerRef.current = null;
+    }
+    pendingUiPatchRef.current = null;
+    uiPatchSeqRef.current += 1;
+    setState((prev) => (prev ? { ...prev, config: next } : prev));
+    applyAccentColor(next.ui.accentColor);
+  }, []);
+
+  const handleResetDefaults = useCallback(async () => {
+    if (uiPatchTimerRef.current !== null) {
+      window.clearTimeout(uiPatchTimerRef.current);
+      uiPatchTimerRef.current = null;
+    }
+    pendingUiPatchRef.current = null;
+    uiPatchSeqRef.current += 1;
+    const res = await resetDefaults();
+    setState((prev) => (prev ? { ...prev, config: res.config } : prev));
+    applyThemeMode(res.config.ui.theme);
+    applyAccentColor(res.config.ui.accentColor);
+    showToast("Đã khôi phục cài đặt mặc định");
+  }, [showToast]);
+
+  const handleToggleSidebar = useCallback(() => {
+    if (isNarrowViewport) {
+      setIsNarrowOverlayOpen((prev) => !prev);
+      return;
+    }
+    const next = !isUserCollapsed;
+    setIsUserCollapsed(next);
+    saveStoredSidebarCollapsed(next);
+  }, [isNarrowViewport, isUserCollapsed]);
+
+  const handleCloseSidebarOverlay = useCallback(() => {
+    setIsNarrowOverlayOpen(false);
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tab: TabId) => {
+      setActiveTab(tab);
+      setPendingScrollSection(null);
+      if (isNarrowOverlayOpen) {
+        setIsNarrowOverlayOpen(false);
+      }
+    },
+    [isNarrowOverlayOpen]
+  );
+
+  const handleNavigateSection = useCallback(
+    (tab: TabId, sectionId?: string) => {
+      setActiveTab(tab);
+      setPendingScrollSection(sectionId ?? null);
+      if (isNarrowOverlayOpen) {
+        setIsNarrowOverlayOpen(false);
+      }
+    },
+    [isNarrowOverlayOpen]
+  );
+
+  const handleScrollTargetHandled = useCallback(() => {
+    setPendingScrollSection(null);
+  }, []);
+
+  const themeMode = state?.config.ui.theme ?? "system";
+  const isDarkUi = themeMode === "dark" || (themeMode === "system" && isSystemDark);
+
+  const handleToggleTheme = useCallback(async () => {
+    if (!state) return;
+    const nextTheme: ThemeMode = isDarkUi ? "light" : "dark";
+    await applyPatch({ ui: { theme: nextTheme } });
+  }, [state, isDarkUi, applyPatch]);
+
+  const isOverlayOpen = isNarrowViewport && isNarrowOverlayOpen;
+  const isSidebarCollapsed = isNarrowViewport ? !isNarrowOverlayOpen : isUserCollapsed;
+  const isGridRailCollapsed = isNarrowViewport || isUserCollapsed;
+
+  const backgroundUrl = state?.config.ui.backgroundImage
+    ? getMediaUrl(state.config.ui.backgroundImage)
+    : "";
+  const shellStyle = backgroundUrl
+    ? buildBackgroundCssVars(resolveBackgroundSettings(state?.config.ui))
+    : undefined;
+
+  return (
+    <div
+      className={`app-shell ${backgroundUrl ? "has-custom-bg" : ""} ${isGridRailCollapsed ? "is-sidebar-collapsed" : ""}`}
+      style={shellStyle}
+    >
+      {backgroundUrl && (
+        <>
+          <div
+            className="app-bg-layer"
+            style={{ backgroundImage: `url("${backgroundUrl}")` }}
+            aria-hidden="true"
+          />
+          <div className="app-bg-overlay" aria-hidden="true" />
+        </>
+      )}
+      {isNarrowViewport && (
+        <div
+          className={`sidebar-backdrop ${isOverlayOpen ? "is-open" : ""}`}
+          onClick={handleCloseSidebarOverlay}
+          aria-hidden="true"
+        />
+      )}
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        state={state}
+        isConnected={isConnected}
+        isCollapsed={isSidebarCollapsed}
+        isNarrowViewport={isNarrowViewport}
+        isOverlayOpen={isOverlayOpen}
+        isDarkUi={isDarkUi}
+        onToggleCollapse={handleToggleSidebar}
+        onCloseOverlay={handleCloseSidebarOverlay}
+        onToggleTheme={() => void handleToggleTheme()}
+        onQuickToggleLanguage={() => void handleQuickToggleLanguage()}
+      />
+
+      <main className="main-viewport" inert={isOverlayOpen}>
+        {!state ? (
+          <div className="page-container">
+            <div className="empty-state">Đang khởi động...</div>
+          </div>
+        ) : (
+          <>
+            {activeTab === "general" && (
+              <GeneralPage
+                config={state.config}
+                onPatch={applyPatch}
+                onConfigChange={handleConfigChange}
+                onNotify={showToast}
+                onNavigate={handleNavigateSection}
+              />
+            )}
+            {activeTab === "smart-switch" && (
+              <SmartSwitchPage
+                config={state.config}
+                onPatch={applyPatch}
+                onSmartSwitchChange={handleSmartSwitchChange}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === "macros" && (
+              <MacrosPage
+                config={state.config}
+                macros={state.macros}
+                onPatch={applyPatch}
+                onMacrosChange={handleMacrosChange}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === "convert" && (
+              <ConvertToolPage
+                config={state.config}
+                onPatch={applyPatch}
+                onNotify={showToast}
+              />
+            )}
+            {activeTab === "system" && (
+              <SystemPage
+                state={state}
+                onPatch={applyPatch}
+                onUiLivePatch={applyUiLivePatch}
+                onConfigChange={handleConfigChange}
+                onResetDefaults={handleResetDefaults}
+                onNotify={showToast}
+                scrollTargetId={pendingScrollSection}
+                onScrollTargetHandled={handleScrollTargetHandled}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      {toastText && (
+        <div className="toast-banner" role="status" aria-live="polite">
+          {toastText}
+        </div>
+      )}
+    </div>
+  );
+}
