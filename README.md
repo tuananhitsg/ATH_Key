@@ -7,8 +7,11 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 ![UI](https://img.shields.io/badge/UI-WebView2%20%2B%20React%2019-61DAFB?logo=react&logoColor=black)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
+![Giao diện chính của AthKey](assets/screenshots/typing-dark.png)
+
 ## Mục lục
 
+- [Hình ảnh & Giao diện](#hình-ảnh--giao-diện)
 - [Tính năng chính](#tính-năng-chính)
 - [Bắt đầu nhanh & Sử dụng](#bắt-đầu-nhanh--sử-dụng)
 - [Điểm cải tiến so với OpenKey gốc](#điểm-cải-tiến-so-với-openkey-gốc)
@@ -17,6 +20,22 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
   - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
   - [Hướng dẫn Build & Phát triển](#hướng-dẫn-build--phát-triển)
 - [Giấy phép & Nguồn gốc](#giấy-phép--nguồn-gốc)
+
+---
+
+## Hình ảnh & Giao diện
+
+### Huy hiệu nổi `V` / `E` (Floating Badge) & 8 bảng màu chủ đạo
+
+![Minh họa Floating Badge V/E gần con trỏ gõ và 8 màu chủ đạo](assets/screenshots/floating-badge-demo.gif)
+
+### Các trang chức năng & Cá nhân hóa Sáng / Tối
+
+| Cá nhân hóa 8 màu Accent & Ảnh nền tùy chỉnh | Tự chuyển chế độ theo ứng dụng (Giao diện Sáng) |
+| :---: | :---: |
+| ![Trang Hệ thống với ảnh nền tùy chỉnh](assets/screenshots/personalization-wallpaper.png) | ![Trang Ứng dụng ở chế độ Sáng](assets/screenshots/smart-switch-light.png) |
+| **Gõ tắt hỗ trợ nội dung nhiều dòng** | **Chuyển bảng mã & kiểu chữ qua Clipboard** |
+| ![Trang Gõ tắt ở chế độ Tối](assets/screenshots/macros-dark.png) | ![Trang Chuyển mã ở chế độ Sáng](assets/screenshots/convert-light.png) |
 
 ---
 
@@ -93,7 +112,7 @@ AthKey/
 │       ├── shared/                 Schema cấu hình, giao thức IPC, bộ dựng icon dùng chung
 │       ├── ui-web/                 Mã nguồn giao diện React 19 + TypeScript + Vite
 │       └── third_party/webview2/   Thư viện SDK WebView2
-├── docs/                           Tài liệu thiết kế và kế hoạch kỹ thuật
+├── assets/screenshots/             Hình ảnh và ảnh động minh họa giao diện
 ├── scripts/build-release.ps1       Script tự động hóa quy trình build và đóng gói
 └── LICENSE
 ```
