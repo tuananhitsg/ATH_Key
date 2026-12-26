@@ -9,6 +9,7 @@
 #include "FloatingBadge.h"
 #include "../AthKey/AthKey/stdafx.h"
 #include "../shared/BadgeIconRenderer.h"
+#include "../shared/IpcProtocol.h"
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "gdiplus.lib")
@@ -95,6 +96,17 @@ bool querySystemIsDarkTheme() {
         RegCloseKey(hKey);
     }
     return true;
+}
+
+bool isSettingsUiWindow(HWND hwnd) {
+    if (!hwnd) {
+        return false;
+    }
+    wchar_t className[64] = { 0 };
+    if (GetClassNameW(hwnd, className, 64) <= 0) {
+        return false;
+    }
+    return _wcsicmp(className, openkey::ipc::kUiWindowClass) == 0;
 }
 
 bool isShellOrDesktopWindow(HWND hwnd) {
@@ -208,7 +220,7 @@ POINT computeBadgePosition(
             if (x + width > workArea.right) {
                 x = caretRect.left - width - static_cast<int>(kCaretOffsetXDip * scale);
             }
-        } else if (fg != nullptr) {
+        } else if (fg != nullptr && !isSettingsUiWindow(fg)) {
             RECT fgRect{};
             POINT cursor{};
             if (GetWindowRect(fg, &fgRect) && GetCursorPos(&cursor) && PtInRect(&fgRect, cursor)) {

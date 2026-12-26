@@ -11,7 +11,7 @@ import {
   Sun,
   Zap
 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import type { CoreState, TabId } from "../types/athkey";
 
 interface SidebarProps {
@@ -49,6 +49,11 @@ const NAV_ITEMS: NavItem[] = [
 const TOOLTIP_SHOW_DELAY_MS = 280;
 const TOOLTIP_WARM_WINDOW_MS = 200;
 const TOOLTIP_HIDE_DELAY_MS = 120;
+
+const BADGE_GLYPH_PATHS = {
+  vi: "M18.58 5.4L13.76 19.4L10.18 19.4L5.42 5.4L8.82 5.4L11.74 15.14C11.89 15.67 11.99 16.14 12.02 16.54L12.08 16.54C12.12 16.1 12.22 15.63 12.38 15.1L15.28 5.4Z",
+  en: "M16.2 19H7.8V5H15.88V7.57H10.96V10.68H15.53V13.24H10.96V16.44H16.2Z"
+} as const;
 
 export function Sidebar({
   activeTab,
@@ -102,8 +107,14 @@ export function Sidebar({
   const supportsAnchorPosition =
     typeof CSS !== "undefined" &&
     typeof CSS.supports === "function" &&
+    CSS.supports("anchor-name: --a") &&
     CSS.supports("position-anchor: --a") &&
     CSS.supports("top: anchor(center)");
+
+  const getAnchorClass = (key: TooltipKey) =>
+    supportsAnchorPosition && isTooltipVisible && activeTooltipKey === key
+      ? "is-tooltip-anchor"
+      : "";
 
   const clearTimers = useCallback(() => {
     if (showTimerRef.current !== null) {
@@ -125,10 +136,7 @@ export function Sidebar({
       } catch {
       }
     }
-    if (activeAnchorRef.current) {
-      activeAnchorRef.current.classList.remove("is-tooltip-anchor");
-      activeAnchorRef.current = null;
-    }
+    activeAnchorRef.current = null;
     if (isTooltipVisibleRef.current) {
       lastClosedAtRef.current = performance.now();
       isTooltipVisibleRef.current = false;
@@ -139,39 +147,48 @@ export function Sidebar({
 
   const positionAndShowTooltip = useCallback(
     (anchor: HTMLElement, key: TooltipKey, placement: TooltipPlacement) => {
-      const el = tooltipRef.current;
-      if (!el) {
-        return;
-      }
-      if (activeAnchorRef.current && activeAnchorRef.current !== anchor) {
-        activeAnchorRef.current.classList.remove("is-tooltip-anchor");
-      }
       activeAnchorRef.current = anchor;
-      if (supportsAnchorPosition) {
-        anchor.classList.add("is-tooltip-anchor");
-      } else {
-        const rect = anchor.getBoundingClientRect();
-        if (placement === "bottom") {
-          el.style.setProperty("--tip-top", `${rect.bottom + 8}px`);
-          el.style.setProperty("--tip-left", `${rect.left}px`);
-        } else {
-          el.style.setProperty("--tip-top", `${rect.top + rect.height / 2}px`);
-          el.style.setProperty("--tip-left", `${rect.right + 10}px`);
-        }
-      }
       setActiveTooltipKey(key);
       setTooltipPlacement(placement);
       isTooltipVisibleRef.current = true;
       setIsTooltipVisible(true);
-      if ("showPopover" in el && typeof el.showPopover === "function") {
+    },
+    []
+  );
+
+  useLayoutEffect(() => {
+    const el = tooltipRef.current;
+    if (!el) {
+      return;
+    }
+    if (!isTooltipVisible || !activeTooltipKey) {
+      if ("hidePopover" in el && typeof el.hidePopover === "function") {
         try {
-          el.showPopover();
+          el.hidePopover();
         } catch {
         }
       }
-    },
-    [supportsAnchorPosition]
-  );
+      return;
+    }
+    if (!supportsAnchorPosition && activeAnchorRef.current) {
+      const rect = activeAnchorRef.current.getBoundingClientRect();
+      if (tooltipPlacement === "bottom") {
+        el.style.setProperty("--tip-top", `${rect.bottom + 8}px`);
+        el.style.setProperty("--tip-left", `${rect.left}px`);
+      } else {
+        el.style.setProperty("--tip-top", `${rect.top + rect.height / 2}px`);
+        el.style.setProperty("--tip-left", `${rect.right + 10}px`);
+      }
+    }
+    if ("showPopover" in el && typeof el.showPopover === "function") {
+      try {
+        if (!el.matches(":popover-open")) {
+          el.showPopover();
+        }
+      } catch {
+      }
+    }
+  }, [isTooltipVisible, activeTooltipKey, tooltipPlacement, supportsAnchorPosition]);
 
   const requestShowTooltip = useCallback(
     (anchor: HTMLElement, key: TooltipKey, placement: TooltipPlacement, isImmediate: boolean) => {
@@ -282,7 +299,7 @@ export function Sidebar({
       <button
         ref={toggleBtnRef}
         type="button"
-        className="sidebar-toggle-btn"
+        className={`sidebar-toggle-btn ${getAnchorClass("toggle")}`}
         aria-expanded={!isCollapsed}
         aria-controls={sidebarId}
         aria-label="Thanh bên điều hướng"
@@ -298,13 +315,23 @@ export function Sidebar({
       <div className="sidebar-brand">
         <button
           type="button"
-          className={`lang-badge-btn ${isVi ? "is-vi" : "is-en"}`}
+          className={`lang-badge-btn ${isVi ? "is-vi" : "is-en"} ${getAnchorClass("lang")}`}
           onClick={onQuickToggleLanguage}
           disabled={!state}
           aria-label={langLabel}
           {...buildTooltipHandlers("lang", true, isCollapsed ? "right" : "bottom")}
         >
-          <span className="lang-badge-glyph">{isVi ? "V" : "E"}</span>
+          <svg
+            className="lang-badge-glyph"
+            viewBox="0 0 24 24"
+            width="24"
+            height="24"
+            fill="currentColor"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d={isVi ? BADGE_GLYPH_PATHS.vi : BADGE_GLYPH_PATHS.en} />
+          </svg>
         </button>
         <div className="sidebar-brand-text" aria-hidden={isCollapsed}>
           <div className="sidebar-title">AthKey</div>
@@ -321,7 +348,7 @@ export function Sidebar({
             <button
               key={id}
               type="button"
-              className={`nav-item ${isActive ? "is-active" : ""}`}
+              className={`nav-item ${isActive ? "is-active" : ""} ${getAnchorClass(`nav:${id}`)}`}
               aria-current={isActive ? "page" : undefined}
               onClick={() => {
                 hideTooltipNow();
@@ -341,7 +368,7 @@ export function Sidebar({
       <div className="sidebar-footer">
         <div className="sidebar-status-line">
           <div
-            className={`status-row ${isConnected ? "" : "is-offline"}`}
+            className={`status-row ${isConnected ? "" : "is-offline"} ${getAnchorClass("status")}`}
             {...buildTooltipHandlers("status", isCollapsed, "right")}
           >
             <span className="status-icon-slot">
@@ -357,7 +384,7 @@ export function Sidebar({
             <div className="chip-row">
               {state?.isAdmin && (
                 <span
-                  className="chip is-neutral sidebar-chip"
+                  className={`chip is-neutral sidebar-chip ${getAnchorClass("admin")}`}
                   {...buildTooltipHandlers("admin", isCollapsed, "right")}
                 >
                   <Shield size={12} aria-hidden="true" />
@@ -366,7 +393,7 @@ export function Sidebar({
               )}
               {state?.isPortable && (
                 <span
-                  className="chip sidebar-chip"
+                  className={`chip sidebar-chip ${getAnchorClass("portable")}`}
                   {...buildTooltipHandlers("portable", isCollapsed, "right")}
                 >
                   <HardDrive size={12} aria-hidden="true" />
@@ -378,7 +405,7 @@ export function Sidebar({
         </div>
 
         <label
-          className={`sidebar-theme-switch ${!state ? "is-disabled" : ""}`}
+          className={`sidebar-theme-switch ${!state ? "is-disabled" : ""} ${getAnchorClass("theme")}`}
           {...buildTooltipHandlers("theme", isCollapsed, "right")}
         >
           <span className="sidebar-theme-icon-slot" aria-hidden="true">

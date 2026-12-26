@@ -436,12 +436,24 @@ bool ConfigStore::loadOnly() {
                 config.schemaVersion = openkey::kConfigSchemaVersion;
                 sanitizeUiConfig(config.ui);
                 sanitizeHotkeysConfig(config.hotkeys);
+                bool shouldResave = false;
                 if (!config.hotkeys.customBeepFile.empty() &&
                     config.hotkeys.customBeepVietFile.empty() &&
                     config.hotkeys.customBeepEngFile.empty()) {
                     config.hotkeys.customBeepVietFile = config.hotkeys.customBeepFile;
                     config.hotkeys.customBeepEngFile = config.hotkeys.customBeepFile;
                     config.hotkeys.customBeepFile.clear();
+                    shouldResave = true;
+                }
+                for (auto it = config.smartSwitch.apps.begin(); it != config.smartSwitch.apps.end();) {
+                    if (!OpenKeyHelper::isValidSmartSwitchTarget(it->first)) {
+                        it = config.smartSwitch.apps.erase(it);
+                        shouldResave = true;
+                    } else {
+                        ++it;
+                    }
+                }
+                if (shouldResave) {
                     saveConfigNow();
                 }
                 isConfigLoaded = true;
@@ -635,6 +647,9 @@ void ConfigStore::captureSmartSwitchFromEngine() {
     getAllSmartSwitchApps(apps);
     config.smartSwitch.apps.clear();
     for (const auto& entry : apps) {
+        if (!OpenKeyHelper::isValidSmartSwitchTarget(entry.first)) {
+            continue;
+        }
         unsigned char rawVal = static_cast<unsigned char>(entry.second);
         openkey::SmartSwitchEntry parsed;
         parsed.language = rawVal & 0x01;
@@ -672,8 +687,8 @@ bool ConfigStore::saveMacrosNow() {
     return atomicWriteFile(macrosPath, serialized.dump(2) + "\n");
 }
 
-void ConfigStore::scheduleSaveSmartSwitch() {
-    captureSmartSwitchFromEngine();
+void ConfigStore::scheduleDeferredSave() {
+    captureFromGlobals();
     hasPendingSmartSwitchSave = true;
     activeStoreForTimer = this;
     if (smartSwitchTimerId != 0) {
@@ -681,6 +696,10 @@ void ConfigStore::scheduleSaveSmartSwitch() {
     }
     smartSwitchTimerId = SetTimer(nullptr, 0, kSmartSwitchDebounceMs, smartSwitchSaveTimerProc);
     activeTimerId = smartSwitchTimerId;
+}
+
+void ConfigStore::scheduleSaveSmartSwitch() {
+    scheduleDeferredSave();
 }
 
 void ConfigStore::flushPendingSaves() {
@@ -691,12 +710,18 @@ void ConfigStore::flushPendingSaves() {
     }
     if (hasPendingSmartSwitchSave) {
         hasPendingSmartSwitchSave = false;
-        captureSmartSwitchFromEngine();
+        captureFromGlobals();
         saveConfigNow();
     }
 }
 
 void ConfigStore::syncFromGlobalsAndSave() {
+    if (smartSwitchTimerId != 0) {
+        KillTimer(nullptr, smartSwitchTimerId);
+        smartSwitchTimerId = 0;
+        activeTimerId = 0;
+    }
+    hasPendingSmartSwitchSave = false;
     captureFromGlobals();
     saveConfigNow();
 }
@@ -715,6 +740,12 @@ void ConfigStore::syncMacrosFromEngineAndSave() {
 }
 
 void ConfigStore::applyConfigAndSave(const openkey::AppConfig& nextConfig) {
+    if (smartSwitchTimerId != 0) {
+        KillTimer(nullptr, smartSwitchTimerId);
+        smartSwitchTimerId = 0;
+        activeTimerId = 0;
+    }
+    hasPendingSmartSwitchSave = false;
     config = nextConfig;
     config.schemaVersion = openkey::kConfigSchemaVersion;
     sanitizeUiConfig(config.ui);

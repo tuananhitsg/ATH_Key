@@ -730,8 +730,26 @@ nlohmann::json IpcServer::executeCommand(const std::string& cmd, const nlohmann:
             outError = "invalid_config_patch";
             return nlohmann::json::object();
         }
+        if (payload.contains("typing") && payload["typing"].is_object()) {
+            const auto& typingPatch = payload["typing"];
+            if (typingPatch.contains("language") || typingPatch.contains("codeTable")) {
+                resetTypingSession();
+            }
+        }
         SystemTrayHelper::updateData();
-        FloatingBadge::getInstance().invalidateCache();
+        if (payload.contains("ui") && payload["ui"].is_object()) {
+            const auto& uiPatch = payload["ui"];
+            if (uiPatch.contains("theme") || uiPatch.contains("accentColor")) {
+                FloatingBadge::getInstance().invalidateCache();
+            }
+        }
+        return {
+            { "config", ConfigStore::getInstance().getConfig() }
+        };
+    }
+
+    if (cmd == openkey::ipc::kCmdToggleLanguage) {
+        AppDelegate::getInstance()->onToggleVietnamese(false);
         return {
             { "config", ConfigStore::getInstance().getConfig() }
         };

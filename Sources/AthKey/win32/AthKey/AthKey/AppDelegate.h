@@ -32,7 +32,7 @@ public:
 	void onInputMethodChangedFromSmartSwitch();
 	void onDefaultConfig();
 
-	void onToggleVietnamese();
+	void onToggleVietnamese(bool shouldBroadcastIpc = true);
 	void onToggleCheckSpelling();
 	void onToggleUseSmartSwitchKey();
 	void onToggleUseMacro();
@@ -42,7 +42,7 @@ public:
 	void onQuickConvert();
 
 	void onInputType(const int& type);
-	void onTableCode(const int& code);
+	void onTableCode(const int& code, bool isDeferred = false);
 
 	void onControlPanel();
 	void onOpenKeyAbout();

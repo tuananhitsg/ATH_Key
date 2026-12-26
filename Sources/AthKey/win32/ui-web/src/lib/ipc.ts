@@ -153,7 +153,7 @@ function createMockState(): CoreState {
         { key: "sig", value: "Trân trọng,\nĐội ngũ kỹ thuật" }
       ]
     },
-    version: "1.0.0-mock",
+    version: "1.0.1-mock",
     isAdmin: false,
     isPortable: false,
     dataDir: "C:\\Users\\Demo\\AppData\\Roaming\\AthKey"
@@ -335,6 +335,16 @@ export async function patchConfig(patch: DeepPartial<AppConfig>): Promise<{ conf
     state.config as unknown as Record<string, unknown>,
     patch as unknown as Record<string, unknown>
   ) as unknown as AppConfig;
+  saveMockState(state);
+  return { config: state.config };
+}
+
+export async function toggleLanguage(): Promise<{ config: AppConfig }> {
+  if (isWebViewHost()) {
+    return sendHostCommand<{ config: AppConfig }>("toggle_language");
+  }
+  const state = createMockState();
+  state.config.typing.language = state.config.typing.language ? 0 : 1;
   saveMockState(state);
   return { config: state.config };
 }

@@ -9,8 +9,8 @@ import {
   notifyUiReady,
   onEvent,
   patchConfig,
-  previewBadge,
-  resetDefaults
+  resetDefaults,
+  toggleLanguage
 } from "./lib/ipc";
 import { applyAccentColor, applyThemeMode, getSystemIsDark } from "./lib/theme";
 import { ConvertToolPage } from "./pages/ConvertToolPage";
@@ -109,9 +109,11 @@ export default function App() {
   const [toastText, setToastText] = useState("");
   const toastTimerRef = useRef<number | null>(null);
   const uiPatchSeqRef = useRef(0);
+  const toggleLangSeqRef = useRef(0);
   const pendingUiPatchRef = useRef<DeepPartial<UiConfig> | null>(null);
   const uiPatchTimerRef = useRef<number | null>(null);
   const hasStateRef = useRef(Boolean(state));
+  const languageRef = useRef(state?.config.typing.language ?? 1);
   const needsRefreshRef = useRef(false);
 
   useEffect(() => {
@@ -133,6 +135,9 @@ export default function App() {
 
   useEffect(() => {
     hasStateRef.current = Boolean(state);
+    if (state) {
+      languageRef.current = state.config.typing.language;
+    }
   }, [state]);
 
   useEffect(() => {
@@ -337,16 +342,47 @@ export default function App() {
   );
 
   const handleQuickToggleLanguage = useCallback(async () => {
-    if (!state) return;
-    const nextLang = state.config.typing.language ? 0 : 1;
-    await applyPatch(
-      { typing: { language: nextLang } },
-      nextLang ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh"
-    );
-    if (state.config.ui.floatingBadge.enabled) {
-      await previewBadge(nextLang);
+    if (!hasStateRef.current) {
+      return;
     }
-  }, [state, applyPatch]);
+    toggleLangSeqRef.current += 1;
+    const sentSeq = toggleLangSeqRef.current;
+    const nextLang = languageRef.current ? 0 : 1;
+    languageRef.current = nextLang;
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            config: {
+              ...prev.config,
+              typing: { ...prev.config.typing, language: nextLang }
+            }
+          }
+        : prev
+    );
+    showToast(nextLang ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh");
+    try {
+      const res = await toggleLanguage();
+      if (toggleLangSeqRef.current === sentSeq) {
+        languageRef.current = res.config.typing.language;
+        setState((prev) => {
+          if (!prev) {
+            return prev;
+          }
+          const nextConfig = pendingUiPatchRef.current
+            ? { ...res.config, ui: applyUiPatchToState(res.config.ui, pendingUiPatchRef.current) }
+            : res.config;
+          return { ...prev, config: nextConfig };
+        });
+        showToast(res.config.typing.language ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh");
+      }
+    } catch (err) {
+      if (toggleLangSeqRef.current === sentSeq) {
+        loadCoreState();
+      }
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  }, [showToast, loadCoreState]);
 
   const handleSmartSwitchChange = useCallback((next: SmartSwitchConfig) => {
     setState((prev) =>

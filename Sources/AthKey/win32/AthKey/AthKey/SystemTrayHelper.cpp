@@ -81,6 +81,8 @@ map<UINT, LPCTSTR> menuData = {
 	{POPUP_OPENKEY_EXIT, _T("Thoát")},
 };
 
+static void invalidateTraySystemTheme();
+
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
 	static UINT taskbarCreated;
 
@@ -103,7 +105,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 		}
 		if (lParam == WM_LBUTTONUP) {
 			AppDelegate::getInstance()->onToggleVietnamese();
-			SystemTrayHelper::updateData();
 		} else if (lParam == WM_RBUTTONDOWN) {
 			POINT curPoint;
 			GetCursorPos(&curPoint);
@@ -181,6 +182,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 	}
 	break;
 	case WM_SETTINGCHANGE:
+		if (lParam == 0 || _wcsicmp(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0) {
+			invalidateTraySystemTheme();
+		}
 		SystemTrayHelper::updateData();
 		return 0;
 	default:
@@ -265,14 +269,16 @@ static HICON iconViet = nullptr;
 static HICON iconVietGray = nullptr;
 static HICON iconEng = nullptr;
 static HICON iconEngGray = nullptr;
-static HICON dynamicTrayIcon = nullptr;
+static HICON dynamicTrayIconVi = nullptr;
+static HICON dynamicTrayIconEn = nullptr;
 static ULONG_PTR trayGdiplusToken = 0;
 static bool hasCachedTrayIcon = false;
-static bool cachedTrayIsVi = true;
 static bool cachedTrayIsDark = true;
 static int cachedTrayWidth = 0;
 static int cachedTrayHeight = 0;
 static std::string cachedTrayAccent;
+static bool hasCachedTraySystemTheme = false;
+static bool cachedTraySystemIsDark = true;
 
 static void ensureTrayGdiplus() {
 	if (trayGdiplusToken != 0) {
@@ -285,12 +291,35 @@ static void ensureTrayGdiplus() {
 }
 
 static void releaseDynamicTrayIcon() {
-	if (dynamicTrayIcon != nullptr) {
-		DestroyIcon(dynamicTrayIcon);
-		dynamicTrayIcon = nullptr;
+	if (dynamicTrayIconVi != nullptr) {
+		DestroyIcon(dynamicTrayIconVi);
+		dynamicTrayIconVi = nullptr;
+	}
+	if (dynamicTrayIconEn != nullptr) {
+		DestroyIcon(dynamicTrayIconEn);
+		dynamicTrayIconEn = nullptr;
 	}
 	hasCachedTrayIcon = false;
 	cachedTrayAccent.clear();
+}
+
+static void invalidateTraySystemTheme() {
+	hasCachedTraySystemTheme = false;
+	releaseDynamicTrayIcon();
+}
+
+static bool resolveTrayIsDark(const std::string& themeMode) {
+	if (themeMode == "dark") {
+		return true;
+	}
+	if (themeMode == "light") {
+		return false;
+	}
+	if (!hasCachedTraySystemTheme) {
+		cachedTraySystemIsDark = openkey::badge::querySystemAppsDarkTheme();
+		hasCachedTraySystemTheme = true;
+	}
+	return cachedTraySystemIsDark;
 }
 
 static HICON getCachedIcon(HICON& slot, int resourceId) {
@@ -307,44 +336,36 @@ static HICON getDynamicTrayIcon(bool isVietnamese) {
 	}
 
 	const auto& uiCfg = ConfigStore::getInstance().getConfig().ui;
-	bool isDark = openkey::badge::resolveThemeIsDark(uiCfg.theme);
+	bool isDark = resolveTrayIsDark(uiCfg.theme);
 	int iconW = GetSystemMetrics(SM_CXSMICON);
 	int iconH = GetSystemMetrics(SM_CYSMICON);
 	if (iconW <= 0) iconW = 16;
 	if (iconH <= 0) iconH = 16;
 
-	if (hasCachedTrayIcon &&
-		dynamicTrayIcon != nullptr &&
-		cachedTrayIsVi == isVietnamese &&
-		cachedTrayIsDark == isDark &&
-		cachedTrayWidth == iconW &&
-		cachedTrayHeight == iconH &&
-		cachedTrayAccent == uiCfg.accentColor) {
-		return dynamicTrayIcon;
+	if (!hasCachedTrayIcon ||
+		cachedTrayIsDark != isDark ||
+		cachedTrayWidth != iconW ||
+		cachedTrayHeight != iconH ||
+		cachedTrayAccent != uiCfg.accentColor) {
+		releaseDynamicTrayIcon();
+		cachedTrayIsDark = isDark;
+		cachedTrayWidth = iconW;
+		cachedTrayHeight = iconH;
+		cachedTrayAccent = uiCfg.accentColor;
+		hasCachedTrayIcon = true;
 	}
 
-	HICON nextIcon = openkey::badge::createSquircleBadgeIcon(
-		iconW,
-		iconH,
-		isVietnamese,
-		uiCfg.accentColor,
-		isDark
-	);
-	if (!nextIcon) {
-		return nullptr;
+	HICON& targetSlot = isVietnamese ? dynamicTrayIconVi : dynamicTrayIconEn;
+	if (targetSlot == nullptr) {
+		targetSlot = openkey::badge::createSquircleBadgeIcon(
+			iconW,
+			iconH,
+			isVietnamese,
+			uiCfg.accentColor,
+			isDark
+		);
 	}
-
-	if (dynamicTrayIcon != nullptr) {
-		DestroyIcon(dynamicTrayIcon);
-	}
-	dynamicTrayIcon = nextIcon;
-	cachedTrayIsVi = isVietnamese;
-	cachedTrayIsDark = isDark;
-	cachedTrayWidth = iconW;
-	cachedTrayHeight = iconH;
-	cachedTrayAccent = uiCfg.accentColor;
-	hasCachedTrayIcon = true;
-	return dynamicTrayIcon;
+	return targetSlot;
 }
 
 static wstring formatVirtualKey(unsigned short vk) {
@@ -533,6 +554,7 @@ void SystemTrayHelper::createSystemTrayIcon(const HINSTANCE& hIns) {
 void SystemTrayHelper::removeSystemTray() {
 	Shell_NotifyIcon(NIM_DELETE, &nid);
 	releaseDynamicTrayIcon();
+	hasCachedTraySystemTheme = false;
 	if (trayGdiplusToken != 0) {
 		Gdiplus::GdiplusShutdown(trayGdiplusToken);
 		trayGdiplusToken = 0;

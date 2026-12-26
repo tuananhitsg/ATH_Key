@@ -11,6 +11,7 @@ inline constexpr unsigned int kMsgUiNavigateTab = 0x8000 + 110;
 
 inline constexpr char kCmdGetState[] = "get_state";
 inline constexpr char kCmdPatchConfig[] = "patch_config";
+inline constexpr char kCmdToggleLanguage[] = "toggle_language";
 inline constexpr char kCmdListRunningApps[] = "list_running_apps";
 inline constexpr char kCmdSmartSwitchSet[] = "smart_switch_set";
 inline constexpr char kCmdSmartSwitchDelete[] = "smart_switch_delete";

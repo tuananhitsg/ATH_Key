@@ -19,6 +19,7 @@ public:
 
     bool saveConfigNow();
     bool saveMacrosNow();
+    void scheduleDeferredSave();
     void scheduleSaveSmartSwitch();
     void flushPendingSaves();
 

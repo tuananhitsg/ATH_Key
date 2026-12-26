@@ -63,6 +63,7 @@
   --accent-text: var(--accent-text-light);
   --badge-vi-top: #0b78d4;
   --badge-vi-bot: #005a9e;
+  --badge-vi-bg: linear-gradient(180deg, var(--badge-vi-top) 0%, var(--badge-vi-bot) 100%);
   --badge-vi-rim: rgba(130, 210, 255, 0.38);
   --badge-vi-glow: rgba(0, 120, 212, 0.32);
   --badge-vi-text: #ffffff;
@@ -440,7 +441,6 @@ body,
   padding: 4px 0 14px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--border);
-  overflow: hidden;
 }
 
 .sidebar.is-collapsed .sidebar-brand {
@@ -448,25 +448,40 @@ body,
 }
 
 .lang-badge-btn {
+  position: relative;
+  isolation: isolate;
   width: 40px;
   height: 40px;
   padding: 0;
   border-radius: 11px;
   border: 1px solid var(--border-strong);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1;
+  background-color: var(--surface);
   cursor: pointer;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.14s ease, background-color 0.15s ease, color 0.15s ease;
+  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+}
+
+.lang-badge-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--badge-vi-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .lang-badge-glyph {
+  position: relative;
+  z-index: 1;
   display: block;
-  line-height: 1;
-  text-box: trim-both cap alphabetic;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  pointer-events: none;
 }
 
 .lang-badge-btn:hover:not(:disabled) {
@@ -476,6 +491,10 @@ body,
 @media (prefers-reduced-motion: no-preference) {
   .lang-badge-btn:hover:not(:disabled) {
     transform: translateY(-1px);
+  }
+
+  .lang-badge-btn::before {
+    transition: opacity 0.14s ease;
   }
 }
 
@@ -490,10 +509,13 @@ body,
 }
 
 .lang-badge-btn.is-vi {
-  background: linear-gradient(180deg, var(--badge-vi-top) 0%, var(--badge-vi-bot) 100%);
   color: var(--badge-vi-text);
   border-color: var(--badge-vi-rim);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 9px var(--badge-vi-glow);
+  box-shadow: 0 3px 9px var(--badge-vi-glow);
+}
+
+.lang-badge-btn.is-vi::before {
+  opacity: 1;
 }
 
 .lang-badge-btn.is-vi:hover:not(:disabled) {
@@ -502,7 +524,6 @@ body,
 }
 
 .lang-badge-btn.is-en {
-  background: var(--surface);
   color: var(--text);
   border-color: var(--control-border);
 }
@@ -870,7 +891,7 @@ body,
   transform: none;
 }
 
-@supports (position-anchor: --a) and (top: anchor(center)) {
+@supports (anchor-name: --a) and (position-anchor: --a) and (top: anchor(center)) {
   .sidebar-tooltip {
     position-anchor: --sidebar-tip-anchor;
     inset: auto;
@@ -2591,6 +2612,10 @@ body,
   .bg-focal-marker {
     border-color: HighlightText;
     background: Highlight;
+  }
+
+  .lang-badge-btn::before {
+    display: none;
   }
 
   .lang-badge-btn.is-vi,

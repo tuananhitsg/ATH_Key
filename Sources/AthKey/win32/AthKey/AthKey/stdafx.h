@@ -59,6 +59,7 @@ extern wchar_t _logBuffer[1024];
 #define APP_CLASS _T("OpenKeyVietnameseInputMethod")
 
 extern void saveSmartSwitchKeyData();
+extern void resetTypingSession();
 
 extern int vLanguage;
 extern int vInputType;

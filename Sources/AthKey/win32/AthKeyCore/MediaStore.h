@@ -4,7 +4,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 #include <windows.h>
 
 class MediaStore {
@@ -38,7 +37,4 @@ private:
     bool hasPendingMp3 = false;
     bool shouldCloseMci = false;
     bool isStopping = false;
-
-    std::mutex wavMutex;
-    std::vector<BYTE> activeWavBuffer;
 };

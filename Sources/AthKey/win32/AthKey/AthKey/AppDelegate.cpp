@@ -125,14 +125,14 @@ void AppDelegate::createMainDialog() {
 }
 
 void AppDelegate::onInputMethodChangedFromHotKey() {
-	APP_SET_DATA(vLanguage, vLanguage);
+	ConfigStore::getInstance().scheduleDeferredSave();
 	SystemTrayHelper::updateData();
 	FloatingBadge::getInstance().show(vLanguage != 0);
 	IpcServer::getInstance().pushLanguageChanged(vLanguage, vCodeTable);
 }
 
 void AppDelegate::onInputMethodChangedFromSmartSwitch() {
-	APP_SET_DATA(vLanguage, vLanguage);
+	ConfigStore::getInstance().scheduleDeferredSave();
 	SystemTrayHelper::updateData();
 	if (ConfigStore::getInstance().getConfig().ui.floatingBadge.shouldShowOnSmartSwitch) {
 		FloatingBadge::getInstance().show(vLanguage != 0);
@@ -146,15 +146,29 @@ void AppDelegate::onDefaultConfig() {
 	FloatingBadge::getInstance().invalidateCache();
 }
 
-void AppDelegate::onToggleVietnamese() {
-	APP_SET_DATA(vLanguage, vLanguage ? 0 : 1);
+void AppDelegate::onToggleVietnamese(bool shouldBroadcastIpc) {
+	vLanguage = vLanguage ? 0 : 1;
+	resetTypingSession();
+	string updatedExe;
 	if (vUseSmartSwitchKey) {
 		string& exe = OpenKeyHelper::getLastAppExecuteName();
-		setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
-		saveSmartSwitchKeyData();
+		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
+			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+			updatedExe = exe;
+		}
+	}
+	ConfigStore::getInstance().syncFromGlobalsAndSave();
+	SystemTrayHelper::updateData();
+	if (HAS_BEEP(vSwitchKeyStatus)) {
+		ConfigStore::getInstance().playSwitchSound(vLanguage != 0);
 	}
 	FloatingBadge::getInstance().show(vLanguage != 0);
-	IpcServer::getInstance().pushLanguageChanged(vLanguage, vCodeTable);
+	if (shouldBroadcastIpc) {
+		IpcServer::getInstance().pushLanguageChanged(vLanguage, vCodeTable);
+		if (!updatedExe.empty()) {
+			IpcServer::getInstance().pushSmartSwitchLearned(updatedExe, vLanguage, vCodeTable);
+		}
+	}
 }
 
 void AppDelegate::onToggleCheckSpelling() {
@@ -192,11 +206,18 @@ void AppDelegate::onInputType(const int& type) {
 	APP_SET_DATA(vInputType, type);
 }
 
-void AppDelegate::onTableCode(const int& code) {
-	APP_SET_DATA(vCodeTable, code);
-	if (vRememberCode) {
-		setAppInputMethodStatus(OpenKeyHelper::getFrontMostAppExecuteName(), vLanguage | (vCodeTable << 1));
-		saveSmartSwitchKeyData();
+void AppDelegate::onTableCode(const int& code, bool isDeferred) {
+	vCodeTable = code;
+	if (vRememberCode && !isDeferred) {
+		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
+		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
+			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+		}
+	}
+	if (isDeferred) {
+		ConfigStore::getInstance().scheduleDeferredSave();
+	} else {
+		ConfigStore::getInstance().syncFromGlobalsAndSave();
 	}
 	IpcServer::getInstance().pushLanguageChanged(vLanguage, vCodeTable);
 }

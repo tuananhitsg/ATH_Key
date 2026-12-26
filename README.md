@@ -58,7 +58,7 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 - **Giao diện Fluent Design & Cá nhân hóa**
   - Bố cục 5 mục rõ ràng (**Bộ gõ**, **Ứng dụng**, **Gõ tắt**, **Chuyển mã**, **Hệ thống**), hỗ trợ giao diện Sáng / Tối / Theo hệ thống và 8 tông màu chủ đạo.
   - Tùy chỉnh ảnh nền cửa sổ cài đặt (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`): kéo thả chọn tâm hiển thị, điều chỉnh độ mờ, lớp phủ và độ trong suốt của thẻ nội dung.
-  - Tùy chỉnh âm báo riêng biệt khi bật tiếng Việt (`V`) và chuyển sang tiếng Anh (`E`) bằng tệp `.wav` hoặc `.mp3`, kèm thanh điều chỉnh âm lượng độc lập.
+  - Tùy chỉnh âm báo riêng biệt khi bật tiếng Việt (`V`) và chuyển sang tiếng Anh (`E`) bằng tệp `.mp3`, kèm thanh điều chỉnh âm lượng độc lập.
 
 ## Bắt đầu nhanh & Sử dụng
 

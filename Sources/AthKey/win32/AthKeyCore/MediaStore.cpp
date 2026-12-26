@@ -3,7 +3,6 @@
 #include "../AthKey/AthKey/stdafx.h"
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <cstring>
 #include <cwctype>
 #include <mmsystem.h>
@@ -118,11 +117,6 @@ bool hasValidMagicBytes(const std::wstring& path, const std::wstring& ext) {
         return false;
     }
 
-    if (ext == L".wav") {
-        return bytesRead >= 12 &&
-            std::memcmp(header.data(), "RIFF", 4) == 0 &&
-            std::memcmp(header.data() + 8, "WAVE", 4) == 0;
-    }
     if (ext == L".mp3") {
         bool hasId3 = bytesRead >= 3 &&
             header[0] == 'I' && header[1] == 'D' && header[2] == '3';
@@ -210,115 +204,6 @@ void closeMciAlias() {
     mciSendStringW(closeCmd.c_str(), nullptr, 0, nullptr);
 }
 
-bool readBinaryFile(const std::wstring& path, LONGLONG maxBytes, std::vector<BYTE>& outBytes) {
-    HANDLE file = CreateFileW(
-        path.c_str(),
-        GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-    if (file == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    LARGE_INTEGER fileSize{};
-    if (!GetFileSizeEx(file, &fileSize) || fileSize.QuadPart <= 0 || fileSize.QuadPart > maxBytes) {
-        CloseHandle(file);
-        return false;
-    }
-    outBytes.resize(static_cast<size_t>(fileSize.QuadPart));
-    DWORD totalRead = 0;
-    while (totalRead < outBytes.size()) {
-        DWORD chunkRead = 0;
-        if (!ReadFile(file, outBytes.data() + totalRead, static_cast<DWORD>(outBytes.size() - totalRead), &chunkRead, nullptr)) {
-            CloseHandle(file);
-            outBytes.clear();
-            return false;
-        }
-        if (chunkRead == 0) {
-            break;
-        }
-        totalRead += chunkRead;
-    }
-    outBytes.resize(totalRead);
-    CloseHandle(file);
-    return !outBytes.empty();
-}
-
-uint16_t readLe16(const BYTE* data) {
-    return static_cast<uint16_t>(data[0]) | (static_cast<uint16_t>(data[1]) << 8);
-}
-
-uint32_t readLe32(const BYTE* data) {
-    return static_cast<uint32_t>(data[0]) |
-        (static_cast<uint32_t>(data[1]) << 8) |
-        (static_cast<uint32_t>(data[2]) << 16) |
-        (static_cast<uint32_t>(data[3]) << 24);
-}
-
-bool scalePcmWavInPlace(std::vector<BYTE>& wavBytes, int volumePercent) {
-    if (wavBytes.size() < 44) {
-        return false;
-    }
-    if (std::memcmp(wavBytes.data(), "RIFF", 4) != 0 || std::memcmp(wavBytes.data() + 8, "WAVE", 4) != 0) {
-        return false;
-    }
-
-    uint16_t audioFormat = 0;
-    uint16_t bitsPerSample = 0;
-    size_t dataOffset = 0;
-    size_t dataSize = 0;
-    size_t offset = 12;
-
-    while (offset + 8 <= wavBytes.size()) {
-        const BYTE* chunkHeader = wavBytes.data() + offset;
-        uint32_t chunkSize = readLe32(chunkHeader + 4);
-        size_t payloadOffset = offset + 8;
-        if (payloadOffset + chunkSize > wavBytes.size()) {
-            break;
-        }
-        if (std::memcmp(chunkHeader, "fmt ", 4) == 0 && chunkSize >= 16) {
-            audioFormat = readLe16(wavBytes.data() + payloadOffset);
-            bitsPerSample = readLe16(wavBytes.data() + payloadOffset + 14);
-        } else if (std::memcmp(chunkHeader, "data", 4) == 0) {
-            dataOffset = payloadOffset;
-            dataSize = chunkSize;
-        }
-        offset = payloadOffset + chunkSize + (chunkSize & 1u);
-    }
-
-    if (audioFormat != 1 || dataOffset == 0 || dataSize == 0) {
-        return false;
-    }
-
-    float gain = static_cast<float>(volumePercent) / 100.0f;
-    if (bitsPerSample == 16) {
-        size_t sampleCount = dataSize / 2;
-        for (size_t i = 0; i < sampleCount; ++i) {
-            BYTE* ptr = wavBytes.data() + dataOffset + i * 2;
-            int16_t sample = static_cast<int16_t>(readLe16(ptr));
-            int scaled = static_cast<int>(static_cast<float>(sample) * gain);
-            scaled = (std::max)(-32768, (std::min)(32767, scaled));
-            uint16_t outVal = static_cast<uint16_t>(static_cast<int16_t>(scaled));
-            ptr[0] = static_cast<BYTE>(outVal & 0xFFu);
-            ptr[1] = static_cast<BYTE>((outVal >> 8) & 0xFFu);
-        }
-        return true;
-    }
-    if (bitsPerSample == 8) {
-        for (size_t i = 0; i < dataSize; ++i) {
-            BYTE& sample = wavBytes[dataOffset + i];
-            int centered = static_cast<int>(sample) - 128;
-            int scaled = static_cast<int>(static_cast<float>(centered) * gain) + 128;
-            sample = static_cast<BYTE>((std::max)(0, (std::min)(255, scaled)));
-        }
-        return true;
-    }
-    return false;
-}
-
 const wchar_t* resolveBeepPrefix(bool isVietnamese) {
     return isVietnamese ? kBeepVietPrefix : kBeepEngPrefix;
 }
@@ -340,7 +225,7 @@ void MediaStore::setMediaDir(const std::wstring& dir) {
 
 bool MediaStore::saveBeepSound(const std::wstring& srcPath, bool isVietnamese, std::string& outFileName, std::string& outError) {
     closeMciSync();
-    std::vector<std::wstring> allowed = { L".wav", L".mp3" };
+    std::vector<std::wstring> allowed = { L".mp3" };
     return copyValidatedMedia(srcPath, mediaDir, resolveBeepPrefix(isVietnamese), allowed, kMaxAudioFileBytes, outFileName, outError);
 }
 
@@ -366,26 +251,6 @@ void MediaStore::playSoundFile(const std::string& fileName, int volumePercent) {
     }
 
     std::wstring ext = getLowerExtension(soundPath);
-    if (ext == L".wav") {
-        if (clampedVolume < 100) {
-            std::vector<BYTE> wavBytes;
-            if (readBinaryFile(soundPath, kMaxAudioFileBytes, wavBytes) && scalePcmWavInPlace(wavBytes, clampedVolume)) {
-                std::lock_guard<std::mutex> lock(wavMutex);
-                PlaySoundW(nullptr, nullptr, 0);
-                activeWavBuffer = std::move(wavBytes);
-                if (!PlaySoundW(reinterpret_cast<LPCWSTR>(activeWavBuffer.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT)) {
-                    activeWavBuffer.clear();
-                    MessageBeep(MB_OK);
-                }
-                return;
-            }
-        }
-        if (!PlaySoundW(soundPath.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT)) {
-            MessageBeep(MB_OK);
-        }
-        return;
-    }
-
     if (ext == L".mp3") {
         std::lock_guard<std::mutex> lock(audioMutex);
         if (isStopping) {
@@ -425,11 +290,6 @@ void MediaStore::ensureAudioWorkerLocked() {
 }
 
 void MediaStore::closeMciSync() {
-    {
-        std::lock_guard<std::mutex> lock(wavMutex);
-        PlaySoundW(nullptr, nullptr, 0);
-        activeWavBuffer.clear();
-    }
     std::unique_lock<std::mutex> lock(audioMutex);
     if (!audioWorker.joinable() || audioWorker.get_id() == std::this_thread::get_id()) {
         return;
@@ -487,11 +347,6 @@ void MediaStore::runAudioWorker() {
 }
 
 void MediaStore::shutdown() {
-    {
-        std::lock_guard<std::mutex> lock(wavMutex);
-        PlaySoundW(nullptr, nullptr, 0);
-        activeWavBuffer.clear();
-    }
     std::thread workerToJoin;
     {
         std::lock_guard<std::mutex> lock(audioMutex);

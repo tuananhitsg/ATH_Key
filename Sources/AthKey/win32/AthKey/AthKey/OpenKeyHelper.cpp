@@ -219,6 +219,26 @@ string & OpenKeyHelper::getLastAppExecuteName() {
 	return _exeNameUtf8;
 }
 
+bool OpenKeyHelper::isValidSmartSwitchTarget(const string& exeName) {
+	if (exeName.empty()) {
+		return false;
+	}
+	if (_stricmp(exeName.c_str(), "TheOpenKeyProject") == 0 ||
+		_stricmp(exeName.c_str(), "UnknownProgram") == 0 ||
+		_stricmp(exeName.c_str(), "explorer.exe") == 0 ||
+		_stricmp(exeName.c_str(), "OpenKey64.exe") == 0 ||
+		_stricmp(exeName.c_str(), "OpenKey32.exe") == 0 ||
+		_stricmp(exeName.c_str(), "OpenKeyCore.exe") == 0 ||
+		_stricmp(exeName.c_str(), "OpenKeyUI.exe") == 0 ||
+		_stricmp(exeName.c_str(), "AthKey.exe") == 0 ||
+		_stricmp(exeName.c_str(), "AthKey32.exe") == 0 ||
+		_stricmp(exeName.c_str(), "AthKeyUI.exe") == 0 ||
+		_stricmp(exeName.c_str(), "AthKeyUI32.exe") == 0) {
+		return false;
+	}
+	return true;
+}
+
 wstring OpenKeyHelper::getFullPath() {
 	HMODULE hModule = GetModuleHandle(NULL);
 	TCHAR path[MAX_PATH];

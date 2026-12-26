@@ -34,6 +34,7 @@ public:
 
 	static string& getFrontMostAppExecuteName();
 	static string& getLastAppExecuteName();
+	static bool isValidSmartSwitchTarget(const string& exeName);
 
 	static wstring getFullPath();
 

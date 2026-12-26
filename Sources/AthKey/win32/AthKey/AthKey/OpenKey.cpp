@@ -239,6 +239,11 @@ void saveSmartSwitchKeyData() {
 	ConfigStore::getInstance().scheduleSaveSmartSwitch();
 }
 
+void resetTypingSession() {
+	startNewSession();
+	_syncKey.clear();
+}
+
 static void InsertKeyLength(const Uint8& len) {
 	_syncKey.push_back(len);
 }
@@ -526,12 +531,14 @@ void switchLanguage() {
 		vLanguage = 0;
 	if (HAS_BEEP(vSwitchKeyStatus))
 		ConfigStore::getInstance().playSwitchSound(vLanguage != 0);
-	AppDelegate::getInstance()->onInputMethodChangedFromHotKey();
 	if (vUseSmartSwitchKey) {
-		setAppInputMethodStatus(OpenKeyHelper::getFrontMostAppExecuteName(), vLanguage | (vCodeTable << 1));
-		saveSmartSwitchKeyData();
+		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
+		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
+			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+		}
 	}
-	startNewSession();
+	AppDelegate::getInstance()->onInputMethodChangedFromHotKey();
+	resetTypingSession();
 }
 
 static void SendPureCharacter(const Uint16& ch) {
@@ -795,10 +802,9 @@ LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 }
 
 VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime) {
-	//smart switch key
 	if (vUseSmartSwitchKey || vRememberCode) {
 		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
-		if (exe.compare("explorer.exe") == 0) //dont apply with windows explorer
+		if (!OpenKeyHelper::isValidSmartSwitchTarget(exe))
 			return;
 		_languageTemp = getAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
 		vTempOffEngine(false);
@@ -811,9 +817,9 @@ VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, H
 				AppDelegate::getInstance()->onInputMethodChangedFromSmartSwitch();
 			}
 			if (vRememberCode && (_languageTemp >> 1) != vCodeTable) {
-				AppDelegate::getInstance()->onTableCode(_languageTemp >> 1);
+				AppDelegate::getInstance()->onTableCode(_languageTemp >> 1, true);
 			}
 		}
-		startNewSession();
+		resetTypingSession();
 	}
 }

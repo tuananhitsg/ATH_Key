@@ -63,7 +63,7 @@ struct HotkeyConfig {
 
 struct HotkeysConfig {
     HotkeyConfig switchLanguage;
-    HotkeyConfig quickConvert;
+    HotkeyConfig quickConvert{ true, true, false, false, 0x78, false };
     std::string customBeepFile;
     std::string customBeepVietFile;
     std::string customBeepEngFile;
