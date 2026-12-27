@@ -81,7 +81,7 @@ export function Sidebar({
   const isTooltipVisibleRef = useRef(false);
   const [activeTooltipKey, setActiveTooltipKey] = useState<TooltipKey | null>(null);
   const [tooltipPlacement, setTooltipPlacement] = useState<TooltipPlacement>("right");
-  const [isTooltipVisible, setIsTooltipVisible] = useState(false);
+  const isTooltipVisible = activeTooltipKey !== null;
 
   const toggleTooltip = isCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên";
   const langLabel = isVi ? "Tiếng Việt (bấm để đổi)" : "Tiếng Anh (bấm để đổi)";
@@ -140,7 +140,6 @@ export function Sidebar({
     if (isTooltipVisibleRef.current) {
       lastClosedAtRef.current = performance.now();
       isTooltipVisibleRef.current = false;
-      setIsTooltipVisible(false);
       setActiveTooltipKey(null);
     }
   }, [clearTimers]);
@@ -151,7 +150,6 @@ export function Sidebar({
       setActiveTooltipKey(key);
       setTooltipPlacement(placement);
       isTooltipVisibleRef.current = true;
-      setIsTooltipVisible(true);
     },
     []
   );
@@ -161,7 +159,7 @@ export function Sidebar({
     if (!el) {
       return;
     }
-    if (!isTooltipVisible || !activeTooltipKey) {
+    if (!activeTooltipKey) {
       if ("hidePopover" in el && typeof el.hidePopover === "function") {
         try {
           el.hidePopover();
@@ -188,7 +186,7 @@ export function Sidebar({
       } catch {
       }
     }
-  }, [isTooltipVisible, activeTooltipKey, tooltipPlacement, supportsAnchorPosition]);
+  }, [activeTooltipKey, tooltipPlacement, supportsAnchorPosition]);
 
   const requestShowTooltip = useCallback(
     (anchor: HTMLElement, key: TooltipKey, placement: TooltipPlacement, isImmediate: boolean) => {

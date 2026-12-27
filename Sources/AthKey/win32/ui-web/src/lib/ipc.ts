@@ -1,3 +1,5 @@
+import { DEFAULT_BACKGROUND_SETTINGS } from "./background";
+import { DEFAULT_CONVERT_HOTKEY, DEFAULT_SWITCH_HOTKEY } from "./keycodes";
 import type {
   AppConfig,
   BeepTarget,
@@ -34,6 +36,16 @@ interface PendingCall {
 const MOCK_STORAGE_KEY = "athkey_mock_state_v1";
 const REQUEST_TIMEOUT_MS = 6000;
 const UAC_REQUEST_TIMEOUT_MS = 125000;
+
+export const DEFAULT_CHROMIUM_APPS = [
+  "chrome.exe",
+  "msedge.exe",
+  "brave.exe",
+  "coccoc.exe",
+  "opera.exe",
+  "vivaldi.exe",
+  "arc.exe"
+];
 
 export interface RestartAsAdminResult {
   restarting: boolean;
@@ -78,14 +90,14 @@ function createDefaultConfig(): AppConfig {
     compatibility: {
       fixRecommendBrowser: true,
       fixChromiumBrowser: true,
-      chromiumApps: ["chrome.exe", "msedge.exe", "brave.exe", "coccoc.exe", "opera.exe", "vivaldi.exe", "arc.exe"],
+      chromiumApps: [...DEFAULT_CHROMIUM_APPS],
       supportMetroApp: false,
       sendKeyStepByStep: true,
       restoreClipboard: true
     },
     hotkeys: {
-      switchLanguage: { ctrl: true, shift: true, alt: false, win: false, keyCode: 0xfe, beep: false },
-      quickConvert: { ctrl: true, shift: true, alt: false, win: false, keyCode: 0x78, beep: false },
+      switchLanguage: { ...DEFAULT_SWITCH_HOTKEY },
+      quickConvert: { ...DEFAULT_CONVERT_HOTKEY },
       customBeepFile: "",
       customBeepVietFile: "",
       customBeepEngFile: "",
@@ -104,13 +116,7 @@ function createDefaultConfig(): AppConfig {
         shouldShowOnSmartSwitch: false
       },
       backgroundImage: "",
-      backgroundOverlay: 55,
-      backgroundBlur: 4,
-      backgroundFit: "cover",
-      backgroundPositionX: 50,
-      backgroundPositionY: 50,
-      backgroundCardOpacity: 82,
-      backgroundBrightness: 100
+      ...DEFAULT_BACKGROUND_SETTINGS
     },
     system: {
       runWithWindows: true,
@@ -232,10 +238,10 @@ function ensureHostListener(): void {
   hasAttachedHostListener = true;
 }
 
-function sendHostCommand<T>(
-  cmd: string,
-  payload: Record<string, unknown> = {},
-  timeoutMs: number = REQUEST_TIMEOUT_MS
+function postHostRequest<T>(
+  buildMessage: (id: number) => Record<string, unknown>,
+  timeoutError: string,
+  timeoutMs: number
 ): Promise<T> {
   ensureHostListener();
   const bridge = window.chrome?.webview;
@@ -246,36 +252,27 @@ function sendHostCommand<T>(
   return new Promise<T>((resolve, reject) => {
     const timerId = window.setTimeout(() => {
       pendingCalls.delete(id);
-      reject(new Error(`ipc_timeout:${cmd}`));
+      reject(new Error(timeoutError));
     }, timeoutMs);
     pendingCalls.set(id, {
       resolve: (value) => resolve(value as T),
       reject,
       timerId
     });
-    bridge.postMessage({ id, cmd, payload });
+    bridge.postMessage(buildMessage(id));
   });
 }
 
+function sendHostCommand<T>(
+  cmd: string,
+  payload: Record<string, unknown> = {},
+  timeoutMs: number = REQUEST_TIMEOUT_MS
+): Promise<T> {
+  return postHostRequest<T>((id) => ({ id, cmd, payload }), `ipc_timeout:${cmd}`, timeoutMs);
+}
+
 function sendHostMeta<T>(type: string, extra: Record<string, unknown> = {}): Promise<T> {
-  ensureHostListener();
-  const bridge = window.chrome?.webview;
-  if (!bridge) {
-    return Promise.reject(new Error("no_webview_host"));
-  }
-  const id = nextRequestId++;
-  return new Promise<T>((resolve, reject) => {
-    const timerId = window.setTimeout(() => {
-      pendingCalls.delete(id);
-      reject(new Error(`host_timeout:${type}`));
-    }, 60000);
-    pendingCalls.set(id, {
-      resolve: (value) => resolve(value as T),
-      reject,
-      timerId
-    });
-    bridge.postMessage({ id, type, ...extra });
-  });
+  return postHostRequest<T>((id) => ({ id, type, ...extra }), `host_timeout:${type}`, 60000);
 }
 
 export function consumeInitialState(): CoreState | null {

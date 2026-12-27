@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { HotkeyRecorder } from "../components/HotkeyRecorder";
 import { SettingCard, ToggleCard } from "../components/ToggleCard";
 import { clearBeepSound, pickOpenFile, previewSound, setBeepSound } from "../lib/ipc";
-import { CODE_TABLES, INPUT_TYPES } from "../lib/keycodes";
+import { CODE_TABLES, DEFAULT_SWITCH_HOTKEY, INPUT_TYPES } from "../lib/keycodes";
 import { BADGE_POSITIONS } from "./SystemPage";
 import type { AppConfig, BeepTarget, DeepPartial, TabId } from "../types/athkey";
 
@@ -39,15 +39,6 @@ const SOUND_ERROR_TEXT: Record<string, string> = {
   copy_failed: "Không thể lưu file âm thanh"
 };
 
-const DEFAULT_SWITCH_HOTKEY = {
-  ctrl: true,
-  shift: true,
-  alt: false,
-  win: false,
-  keyCode: 0xfe,
-  beep: false
-};
-
 export function GeneralPage({
   config,
   onPatch,
@@ -58,8 +49,6 @@ export function GeneralPage({
   const { typing, hotkeys } = config;
   const [volumeDraft, setVolumeDraft] = useState(hotkeys.beepVolume);
   const volumeTimerRef = useRef<number | null>(null);
-  const hasCustomVietBeep = Boolean(hotkeys.customBeepVietFile);
-  const hasCustomEngBeep = Boolean(hotkeys.customBeepEngFile);
   const badgePositionLabel =
     BADGE_POSITIONS.find((opt) => opt.value === config.ui.floatingBadge.position)?.label ??
     "Dưới phải";
@@ -211,83 +200,60 @@ export function GeneralPage({
             </div>
           </SettingCard>
 
-          <SettingCard
-            icon={<Volume2 size={18} />}
-            title="Âm báo bật Tiếng Việt (V)"
-            description={hasCustomVietBeep ? hotkeys.customBeepVietFile : "Mặc định (.mp3 ≤ 5 MB)"}
-            disabled={!hotkeys.switchLanguage.beep}
-          >
-            <div className="button-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!hotkeys.switchLanguage.beep}
-                onClick={() => void handlePreviewBeep("viet")}
-              >
-                <Play size={13} aria-hidden="true" />
-                <span>Nghe thử</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!hotkeys.switchLanguage.beep}
-                onClick={() => void handleChooseBeepFile("viet")}
-              >
-                <Upload size={13} aria-hidden="true" />
-                <span>Chọn file</span>
-              </button>
-              {hasCustomVietBeep && (
+          {(
+            [
+              {
+                target: "viet" as BeepTarget,
+                title: "Âm báo bật Tiếng Việt (V)",
+                customFile: hotkeys.customBeepVietFile
+              },
+              {
+                target: "eng" as BeepTarget,
+                title: "Âm báo tắt Tiếng Việt (E)",
+                customFile: hotkeys.customBeepEngFile
+              }
+            ] as const
+          ).map(({ target, title, customFile }) => (
+            <SettingCard
+              key={target}
+              icon={<Volume2 size={18} />}
+              title={title}
+              description={customFile || "Mặc định (.mp3 ≤ 5 MB)"}
+              disabled={!hotkeys.switchLanguage.beep}
+            >
+              <div className="button-row">
                 <button
                   type="button"
-                  className="btn btn-sm btn-subtle"
+                  className="btn btn-sm"
                   disabled={!hotkeys.switchLanguage.beep}
-                  onClick={() => void handleResetBeepFile("viet")}
+                  onClick={() => void handlePreviewBeep(target)}
                 >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  <span>Mặc định</span>
+                  <Play size={13} aria-hidden="true" />
+                  <span>Nghe thử</span>
                 </button>
-              )}
-            </div>
-          </SettingCard>
-
-          <SettingCard
-            icon={<Volume2 size={18} />}
-            title="Âm báo tắt Tiếng Việt (E)"
-            description={hasCustomEngBeep ? hotkeys.customBeepEngFile : "Mặc định (.mp3 ≤ 5 MB)"}
-            disabled={!hotkeys.switchLanguage.beep}
-          >
-            <div className="button-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!hotkeys.switchLanguage.beep}
-                onClick={() => void handlePreviewBeep("eng")}
-              >
-                <Play size={13} aria-hidden="true" />
-                <span>Nghe thử</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!hotkeys.switchLanguage.beep}
-                onClick={() => void handleChooseBeepFile("eng")}
-              >
-                <Upload size={13} aria-hidden="true" />
-                <span>Chọn file</span>
-              </button>
-              {hasCustomEngBeep && (
                 <button
                   type="button"
-                  className="btn btn-sm btn-subtle"
+                  className="btn btn-sm"
                   disabled={!hotkeys.switchLanguage.beep}
-                  onClick={() => void handleResetBeepFile("eng")}
+                  onClick={() => void handleChooseBeepFile(target)}
                 >
-                  <RotateCcw size={13} aria-hidden="true" />
-                  <span>Mặc định</span>
+                  <Upload size={13} aria-hidden="true" />
+                  <span>Chọn file</span>
                 </button>
-              )}
-            </div>
-          </SettingCard>
+                {Boolean(customFile) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-subtle"
+                    disabled={!hotkeys.switchLanguage.beep}
+                    onClick={() => void handleResetBeepFile(target)}
+                  >
+                    <RotateCcw size={13} aria-hidden="true" />
+                    <span>Mặc định</span>
+                  </button>
+                )}
+              </div>
+            </SettingCard>
+          ))}
 
           <SettingCard
             icon={<Layers size={18} />}

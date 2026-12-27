@@ -3,7 +3,7 @@ import { useState } from "react";
 import { HotkeyRecorder } from "../components/HotkeyRecorder";
 import { SettingCard, ToggleCard } from "../components/ToggleCard";
 import { runQuickConvert } from "../lib/ipc";
-import { CODE_TABLES } from "../lib/keycodes";
+import { CODE_TABLES, DEFAULT_CONVERT_HOTKEY } from "../lib/keycodes";
 import type { AppConfig, ConvertCaseMode, DeepPartial } from "../types/athkey";
 
 interface ConvertToolPageProps {
@@ -19,15 +19,6 @@ const CASE_MODES: Array<{ value: ConvertCaseMode; label: string }> = [
   { value: "first-letter", label: "Hoa đầu câu" },
   { value: "each-word", label: "Hoa Mỗi Từ" }
 ];
-
-const DEFAULT_CONVERT_HOTKEY = {
-  ctrl: true,
-  shift: true,
-  alt: false,
-  win: false,
-  keyCode: 0x78,
-  beep: false
-};
 
 export function ConvertToolPage({ config, onPatch, onNotify }: ConvertToolPageProps) {
   const { convertTool, hotkeys } = config;

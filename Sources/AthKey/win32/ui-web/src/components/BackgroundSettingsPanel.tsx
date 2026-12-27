@@ -39,6 +39,49 @@ function clampPercent(ratio: number): number {
   return Math.round(Math.max(0, Math.min(100, ratio * 100)));
 }
 
+interface BackgroundSliderFieldProps {
+  label: string;
+  displayValue: string;
+  ariaValueText: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (nextValue: number) => void;
+}
+
+function BackgroundSliderField({
+  label,
+  displayValue,
+  ariaValueText,
+  min,
+  max,
+  step,
+  value,
+  onChange
+}: BackgroundSliderFieldProps) {
+  const sliderId = useId();
+  return (
+    <div className="bg-slider-field">
+      <div className="bg-slider-header">
+        <label htmlFor={sliderId}>{label}</label>
+        <span className="range-value">{displayValue}</span>
+      </div>
+      <input
+        id={sliderId}
+        type="range"
+        className="fluent-range is-full"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={ariaValueText}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
 export function BackgroundSettingsPanel({
   ui,
   onPatch,
@@ -49,12 +92,6 @@ export function BackgroundSettingsPanel({
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDraggingPosition, setIsDraggingPosition] = useState(false);
   const fitRadioName = useId();
-  const posXSliderId = useId();
-  const posYSliderId = useId();
-  const overlaySliderId = useId();
-  const blurSliderId = useId();
-  const cardOpacitySliderId = useId();
-  const brightnessSliderId = useId();
 
   const hasCustomBackground = Boolean(ui.backgroundImage);
   const backgroundUrl = hasCustomBackground ? getMediaUrl(ui.backgroundImage) : "";
@@ -271,122 +308,76 @@ export function BackgroundSettingsPanel({
                 <fieldset className="bg-sub-fieldset" disabled={!canAdjustPosition}>
                   <legend className="bg-sub-label">Vị trí ảnh (kéo trên khung xem trước)</legend>
                   <div className="bg-position-sliders">
-                    <div className="bg-slider-field">
-                      <div className="bg-slider-header">
-                        <label htmlFor={posXSliderId}>Ngang (X)</label>
-                        <span className="range-value">{resolved.positionX}%</span>
-                      </div>
-                      <input
-                        id={posXSliderId}
-                        type="range"
-                        className="fluent-range is-full"
-                        min={BACKGROUND_LIMITS.position.min}
-                        max={BACKGROUND_LIMITS.position.max}
-                        step={BACKGROUND_LIMITS.position.step}
-                        value={resolved.positionX}
-                        aria-valuetext={`${resolved.positionX}%`}
-                        onChange={(e) =>
-                          onUiLivePatch({ backgroundPositionX: Number(e.target.value) })
-                        }
-                      />
-                    </div>
+                    <BackgroundSliderField
+                      label="Ngang (X)"
+                      displayValue={`${resolved.positionX}%`}
+                      ariaValueText={`${resolved.positionX}%`}
+                      min={BACKGROUND_LIMITS.position.min}
+                      max={BACKGROUND_LIMITS.position.max}
+                      step={BACKGROUND_LIMITS.position.step}
+                      value={resolved.positionX}
+                      onChange={(nextValue) => onUiLivePatch({ backgroundPositionX: nextValue })}
+                    />
 
-                    <div className="bg-slider-field">
-                      <div className="bg-slider-header">
-                        <label htmlFor={posYSliderId}>Dọc (Y)</label>
-                        <span className="range-value">{resolved.positionY}%</span>
-                      </div>
-                      <input
-                        id={posYSliderId}
-                        type="range"
-                        className="fluent-range is-full"
-                        min={BACKGROUND_LIMITS.position.min}
-                        max={BACKGROUND_LIMITS.position.max}
-                        step={BACKGROUND_LIMITS.position.step}
-                        value={resolved.positionY}
-                        aria-valuetext={`${resolved.positionY}%`}
-                        onChange={(e) =>
-                          onUiLivePatch({ backgroundPositionY: Number(e.target.value) })
-                        }
-                      />
-                    </div>
+                    <BackgroundSliderField
+                      label="Dọc (Y)"
+                      displayValue={`${resolved.positionY}%`}
+                      ariaValueText={`${resolved.positionY}%`}
+                      min={BACKGROUND_LIMITS.position.min}
+                      max={BACKGROUND_LIMITS.position.max}
+                      step={BACKGROUND_LIMITS.position.step}
+                      value={resolved.positionY}
+                      onChange={(nextValue) => onUiLivePatch({ backgroundPositionY: nextValue })}
+                    />
                   </div>
                 </fieldset>
               </div>
             </div>
 
             <div className="bg-sliders-grid">
-              <div className="bg-slider-field">
-                <div className="bg-slider-header">
-                  <label htmlFor={overlaySliderId}>Độ phủ nền</label>
-                  <span className="range-value">{resolved.overlay}%</span>
-                </div>
-                <input
-                  id={overlaySliderId}
-                  type="range"
-                  className="fluent-range is-full"
-                  min={BACKGROUND_LIMITS.overlay.min}
-                  max={BACKGROUND_LIMITS.overlay.max}
-                  step={BACKGROUND_LIMITS.overlay.step}
-                  value={resolved.overlay}
-                  aria-valuetext={`${resolved.overlay}%`}
-                  onChange={(e) => onUiLivePatch({ backgroundOverlay: Number(e.target.value) })}
-                />
-              </div>
+              <BackgroundSliderField
+                label="Độ phủ nền"
+                displayValue={`${resolved.overlay}%`}
+                ariaValueText={`${resolved.overlay}%`}
+                min={BACKGROUND_LIMITS.overlay.min}
+                max={BACKGROUND_LIMITS.overlay.max}
+                step={BACKGROUND_LIMITS.overlay.step}
+                value={resolved.overlay}
+                onChange={(nextValue) => onUiLivePatch({ backgroundOverlay: nextValue })}
+              />
 
-              <div className="bg-slider-field">
-                <div className="bg-slider-header">
-                  <label htmlFor={blurSliderId}>Làm mờ ảnh</label>
-                  <span className="range-value">{resolved.blur}px</span>
-                </div>
-                <input
-                  id={blurSliderId}
-                  type="range"
-                  className="fluent-range is-full"
-                  min={BACKGROUND_LIMITS.blur.min}
-                  max={BACKGROUND_LIMITS.blur.max}
-                  step={BACKGROUND_LIMITS.blur.step}
-                  value={resolved.blur}
-                  aria-valuetext={`${resolved.blur} pixel`}
-                  onChange={(e) => onUiLivePatch({ backgroundBlur: Number(e.target.value) })}
-                />
-              </div>
+              <BackgroundSliderField
+                label="Làm mờ ảnh"
+                displayValue={`${resolved.blur}px`}
+                ariaValueText={`${resolved.blur} pixel`}
+                min={BACKGROUND_LIMITS.blur.min}
+                max={BACKGROUND_LIMITS.blur.max}
+                step={BACKGROUND_LIMITS.blur.step}
+                value={resolved.blur}
+                onChange={(nextValue) => onUiLivePatch({ backgroundBlur: nextValue })}
+              />
 
-              <div className="bg-slider-field">
-                <div className="bg-slider-header">
-                  <label htmlFor={cardOpacitySliderId}>Độ trong suốt thẻ</label>
-                  <span className="range-value">{resolved.cardOpacity}%</span>
-                </div>
-                <input
-                  id={cardOpacitySliderId}
-                  type="range"
-                  className="fluent-range is-full"
-                  min={BACKGROUND_LIMITS.cardOpacity.min}
-                  max={BACKGROUND_LIMITS.cardOpacity.max}
-                  step={BACKGROUND_LIMITS.cardOpacity.step}
-                  value={resolved.cardOpacity}
-                  aria-valuetext={`${resolved.cardOpacity}%`}
-                  onChange={(e) => onUiLivePatch({ backgroundCardOpacity: Number(e.target.value) })}
-                />
-              </div>
+              <BackgroundSliderField
+                label="Độ trong suốt thẻ"
+                displayValue={`${resolved.cardOpacity}%`}
+                ariaValueText={`${resolved.cardOpacity}%`}
+                min={BACKGROUND_LIMITS.cardOpacity.min}
+                max={BACKGROUND_LIMITS.cardOpacity.max}
+                step={BACKGROUND_LIMITS.cardOpacity.step}
+                value={resolved.cardOpacity}
+                onChange={(nextValue) => onUiLivePatch({ backgroundCardOpacity: nextValue })}
+              />
 
-              <div className="bg-slider-field">
-                <div className="bg-slider-header">
-                  <label htmlFor={brightnessSliderId}>Độ sáng ảnh</label>
-                  <span className="range-value">{resolved.brightness}%</span>
-                </div>
-                <input
-                  id={brightnessSliderId}
-                  type="range"
-                  className="fluent-range is-full"
-                  min={BACKGROUND_LIMITS.brightness.min}
-                  max={BACKGROUND_LIMITS.brightness.max}
-                  step={BACKGROUND_LIMITS.brightness.step}
-                  value={resolved.brightness}
-                  aria-valuetext={`${resolved.brightness}%`}
-                  onChange={(e) => onUiLivePatch({ backgroundBrightness: Number(e.target.value) })}
-                />
-              </div>
+              <BackgroundSliderField
+                label="Độ sáng ảnh"
+                displayValue={`${resolved.brightness}%`}
+                ariaValueText={`${resolved.brightness}%`}
+                min={BACKGROUND_LIMITS.brightness.min}
+                max={BACKGROUND_LIMITS.brightness.max}
+                step={BACKGROUND_LIMITS.brightness.step}
+                value={resolved.brightness}
+                onChange={(nextValue) => onUiLivePatch({ backgroundBrightness: nextValue })}
+              />
             </div>
 
             <div className="bg-customizer-footer">

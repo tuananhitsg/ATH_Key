@@ -301,18 +301,23 @@ export default function App() {
     [showToast]
   );
 
+  const clearPendingUiPatch = useCallback((): DeepPartial<UiConfig> | null => {
+    if (uiPatchTimerRef.current !== null) {
+      window.clearTimeout(uiPatchTimerRef.current);
+      uiPatchTimerRef.current = null;
+    }
+    const queued = pendingUiPatchRef.current;
+    pendingUiPatchRef.current = null;
+    uiPatchSeqRef.current += 1;
+    return queued;
+  }, []);
+
   const applyPatch = useCallback(
     async (patch: DeepPartial<AppConfig>, message?: string) => {
       try {
         let mergedPatch: DeepPartial<AppConfig> = patch;
         if (uiPatchTimerRef.current !== null || pendingUiPatchRef.current) {
-          if (uiPatchTimerRef.current !== null) {
-            window.clearTimeout(uiPatchTimerRef.current);
-            uiPatchTimerRef.current = null;
-          }
-          const queued = pendingUiPatchRef.current;
-          pendingUiPatchRef.current = null;
-          uiPatchSeqRef.current += 1;
+          const queued = clearPendingUiPatch();
           if (queued) {
             mergedPatch = {
               ...patch,
@@ -338,7 +343,7 @@ export default function App() {
         showToast(err instanceof Error ? err.message : String(err));
       }
     },
-    [showToast]
+    [showToast, clearPendingUiPatch]
   );
 
   const handleQuickToggleLanguage = useCallback(async () => {
@@ -394,30 +399,23 @@ export default function App() {
     setState((prev) => (prev ? { ...prev, macros: next } : prev));
   }, []);
 
-  const handleConfigChange = useCallback((next: AppConfig) => {
-    if (uiPatchTimerRef.current !== null) {
-      window.clearTimeout(uiPatchTimerRef.current);
-      uiPatchTimerRef.current = null;
-    }
-    pendingUiPatchRef.current = null;
-    uiPatchSeqRef.current += 1;
-    setState((prev) => (prev ? { ...prev, config: next } : prev));
-    applyAccentColor(next.ui.accentColor);
-  }, []);
+  const handleConfigChange = useCallback(
+    (next: AppConfig) => {
+      clearPendingUiPatch();
+      setState((prev) => (prev ? { ...prev, config: next } : prev));
+      applyAccentColor(next.ui.accentColor);
+    },
+    [clearPendingUiPatch]
+  );
 
   const handleResetDefaults = useCallback(async () => {
-    if (uiPatchTimerRef.current !== null) {
-      window.clearTimeout(uiPatchTimerRef.current);
-      uiPatchTimerRef.current = null;
-    }
-    pendingUiPatchRef.current = null;
-    uiPatchSeqRef.current += 1;
+    clearPendingUiPatch();
     const res = await resetDefaults();
     setState((prev) => (prev ? { ...prev, config: res.config } : prev));
     applyThemeMode(res.config.ui.theme);
     applyAccentColor(res.config.ui.accentColor);
     showToast("Đã khôi phục cài đặt mặc định");
-  }, [showToast]);
+  }, [showToast, clearPendingUiPatch]);
 
   const handleToggleSidebar = useCallback(() => {
     if (isNarrowViewport) {
@@ -433,26 +431,17 @@ export default function App() {
     setIsNarrowOverlayOpen(false);
   }, []);
 
+  const handleNavigateSection = useCallback((tab: TabId, sectionId?: string) => {
+    setActiveTab(tab);
+    setPendingScrollSection(sectionId ?? null);
+    setIsNarrowOverlayOpen(false);
+  }, []);
+
   const handleSelectTab = useCallback(
     (tab: TabId) => {
-      setActiveTab(tab);
-      setPendingScrollSection(null);
-      if (isNarrowOverlayOpen) {
-        setIsNarrowOverlayOpen(false);
-      }
+      handleNavigateSection(tab);
     },
-    [isNarrowOverlayOpen]
-  );
-
-  const handleNavigateSection = useCallback(
-    (tab: TabId, sectionId?: string) => {
-      setActiveTab(tab);
-      setPendingScrollSection(sectionId ?? null);
-      if (isNarrowOverlayOpen) {
-        setIsNarrowOverlayOpen(false);
-      }
-    },
-    [isNarrowOverlayOpen]
+    [handleNavigateSection]
   );
 
   const handleScrollTargetHandled = useCallback(() => {
@@ -559,6 +548,8 @@ export default function App() {
             {activeTab === "system" && (
               <SystemPage
                 state={state}
+                isSystemDark={isSystemDark}
+                isDarkUi={isDarkUi}
                 onPatch={applyPatch}
                 onUiLivePatch={applyUiLivePatch}
                 onConfigChange={handleConfigChange}

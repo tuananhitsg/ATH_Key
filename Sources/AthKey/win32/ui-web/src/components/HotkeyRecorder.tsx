@@ -3,6 +3,19 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { EMPTY_KEY_CODE, formatHotkeyParts, keyboardEventToVk } from "../lib/keycodes";
 import type { HotkeyConfig } from "../types/athkey";
 
+type ModifierKey = "ctrl" | "alt" | "win" | "shift";
+
+const MODIFIER_BY_CODE: Record<string, ModifierKey | undefined> = {
+  ControlLeft: "ctrl",
+  ControlRight: "ctrl",
+  AltLeft: "alt",
+  AltRight: "alt",
+  ShiftLeft: "shift",
+  ShiftRight: "shift",
+  MetaLeft: "win",
+  MetaRight: "win"
+};
+
 interface HotkeyRecorderProps {
   value: HotkeyConfig;
   onChange: (next: HotkeyConfig) => void;
@@ -47,23 +60,9 @@ export function HotkeyRecorder({
         return;
       }
 
-      if (e.code === "ControlLeft" || e.code === "ControlRight") {
-        heldModifiersRef.current.ctrl = true;
-        updatePeak();
-        return;
-      }
-      if (e.code === "AltLeft" || e.code === "AltRight") {
-        heldModifiersRef.current.alt = true;
-        updatePeak();
-        return;
-      }
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
-        heldModifiersRef.current.shift = true;
-        updatePeak();
-        return;
-      }
-      if (e.code === "MetaLeft" || e.code === "MetaRight") {
-        heldModifiersRef.current.win = true;
+      const mod = MODIFIER_BY_CODE[e.code];
+      if (mod) {
+        heldModifiersRef.current[mod] = true;
         updatePeak();
         return;
       }
@@ -87,24 +86,12 @@ export function HotkeyRecorder({
       e.preventDefault();
       e.stopPropagation();
 
-      const isModifier =
-        e.code === "ControlLeft" ||
-        e.code === "ControlRight" ||
-        e.code === "AltLeft" ||
-        e.code === "AltRight" ||
-        e.code === "ShiftLeft" ||
-        e.code === "ShiftRight" ||
-        e.code === "MetaLeft" ||
-        e.code === "MetaRight";
-
-      if (!isModifier) {
+      const mod = MODIFIER_BY_CODE[e.code];
+      if (!mod) {
         return;
       }
 
-      if (e.code === "ControlLeft" || e.code === "ControlRight") heldModifiersRef.current.ctrl = false;
-      if (e.code === "AltLeft" || e.code === "AltRight") heldModifiersRef.current.alt = false;
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") heldModifiersRef.current.shift = false;
-      if (e.code === "MetaLeft" || e.code === "MetaRight") heldModifiersRef.current.win = false;
+      heldModifiersRef.current[mod] = false;
 
       const anyHeld =
         heldModifiersRef.current.ctrl ||

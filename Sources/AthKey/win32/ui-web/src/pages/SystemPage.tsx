@@ -19,13 +19,14 @@ import { BackgroundSettingsPanel } from "../components/BackgroundSettingsPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SettingCard, ToggleCard } from "../components/ToggleCard";
 import {
+  DEFAULT_CHROMIUM_APPS,
   exitCore,
   openDataFolder,
   previewBadge,
   restartAsAdmin,
   restartWithoutAdmin
 } from "../lib/ipc";
-import { ACCENT_PALETTES, getSystemIsDark, resolveAccentColor } from "../lib/theme";
+import { ACCENT_PALETTES, resolveAccentColor } from "../lib/theme";
 import type {
   AppConfig,
   BadgePosition,
@@ -37,6 +38,8 @@ import type {
 
 interface SystemPageProps {
   state: CoreState;
+  isSystemDark: boolean;
+  isDarkUi: boolean;
   onPatch: (patch: DeepPartial<AppConfig>, message?: string) => Promise<void>;
   onUiLivePatch: (uiPatch: DeepPartial<UiConfig>) => void;
   onConfigChange: (config: AppConfig) => void;
@@ -65,18 +68,30 @@ const DURATION_PREVIEW_KEYS = new Set([
   "PageDown"
 ]);
 
-const DEFAULT_CHROMIUM_APPS = [
-  "chrome.exe",
-  "msedge.exe",
-  "brave.exe",
-  "coccoc.exe",
-  "opera.exe",
-  "vivaldi.exe",
-  "arc.exe"
-];
+function getRunAsAdminDescription(
+  isRestartingAdmin: boolean,
+  pendingAdminTarget: boolean | null,
+  isAdmin: boolean,
+  shouldRunAsAdmin: boolean
+): string {
+  if (isRestartingAdmin) {
+    return pendingAdminTarget === false
+      ? "Đang khởi động lại không cần quyền Admin..."
+      : "Đang chờ xác nhận quyền Admin...";
+  }
+  if (isAdmin && !shouldRunAsAdmin) {
+    return "Đang chạy quyền Admin trong phiên này — sẽ tắt từ lần khởi động sau.";
+  }
+  if (!isAdmin && shouldRunAsAdmin) {
+    return "Đã bật nhưng phiên hiện tại chưa có quyền Admin — cần khởi động lại để áp dụng.";
+  }
+  return "Cần để gõ trong game và ứng dụng quyền Admin.";
+}
 
 export function SystemPage({
   state,
+  isSystemDark,
+  isDarkUi,
   onPatch,
   onUiLivePatch,
   onConfigChange,
@@ -88,7 +103,6 @@ export function SystemPage({
   const { config } = state;
   const { ui, compatibility, system } = config;
   const durationInputId = useId();
-  const [systemIsDark, setSystemIsDark] = useState(getSystemIsDark);
   const [newBrowserExe, setNewBrowserExe] = useState("");
   const [isResetOpen, setIsResetOpen] = useState(false);
   const [isExitOpen, setIsExitOpen] = useState(false);
@@ -116,13 +130,6 @@ export function SystemPage({
         window.clearTimeout(adminResetTimerRef.current);
       }
     };
-  }, []);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => setSystemIsDark(mq.matches);
-    mq.addEventListener("change", handleChange);
-    return () => mq.removeEventListener("change", handleChange);
   }, []);
 
   useEffect(() => {
@@ -203,6 +210,21 @@ export function SystemPage({
     onNotify("Đã mở thư mục dữ liệu");
   };
 
+  const clearAdminTransition = () => {
+    setIsRestartingAdmin(false);
+    setPendingAdminTarget(null);
+  };
+
+  const armAdminRestartWatchdog = () => {
+    if (adminResetTimerRef.current !== null) {
+      window.clearTimeout(adminResetTimerRef.current);
+    }
+    adminResetTimerRef.current = window.setTimeout(() => {
+      clearAdminTransition();
+      adminResetTimerRef.current = null;
+    }, 5000);
+  };
+
   const handleRestartAdmin = async () => {
     if (isRestartingAdmin) {
       return;
@@ -212,26 +234,17 @@ export function SystemPage({
     try {
       const res = await restartAsAdmin();
       if (res.restarting) {
-        if (adminResetTimerRef.current !== null) {
-          window.clearTimeout(adminResetTimerRef.current);
-        }
-        adminResetTimerRef.current = window.setTimeout(() => {
-          setIsRestartingAdmin(false);
-          setPendingAdminTarget(null);
-          adminResetTimerRef.current = null;
-        }, 5000);
+        armAdminRestartWatchdog();
         return;
       }
-      setIsRestartingAdmin(false);
-      setPendingAdminTarget(null);
+      clearAdminTransition();
       if (res.cancelled) {
         onNotify("Đã hủy cấp quyền Admin");
       } else if (res.isAdmin) {
         await onPatch({ system: { runAsAdmin: true } }, "Đã bật chạy với quyền Admin");
       }
     } catch {
-      setIsRestartingAdmin(false);
-      setPendingAdminTarget(null);
+      clearAdminTransition();
       onNotify("Không thể khởi động lại với quyền Admin");
     }
   };
@@ -248,26 +261,17 @@ export function SystemPage({
         onConfigChange(res.config);
       }
       if (res.restarting) {
-        if (adminResetTimerRef.current !== null) {
-          window.clearTimeout(adminResetTimerRef.current);
-        }
-        adminResetTimerRef.current = window.setTimeout(() => {
-          setIsRestartingAdmin(false);
-          setPendingAdminTarget(null);
-          adminResetTimerRef.current = null;
-        }, 5000);
+        armAdminRestartWatchdog();
         return;
       }
-      setIsRestartingAdmin(false);
-      setPendingAdminTarget(null);
+      clearAdminTransition();
       onNotify(
         res.isAdmin
           ? "Đã tắt quyền Admin (áp dụng từ lần khởi động sau)"
           : "Đã tắt chạy với quyền Admin"
       );
     } catch {
-      setIsRestartingAdmin(false);
-      setPendingAdminTarget(null);
+      clearAdminTransition();
       onNotify("Không thể tắt quyền Admin");
     }
   };
@@ -288,15 +292,12 @@ export function SystemPage({
     await onPatch({ system: { runAsAdmin: false } }, "Đã tắt chạy với quyền Admin");
   };
 
-  const runAsAdminDescription = isRestartingAdmin
-    ? pendingAdminTarget === false
-      ? "Đang khởi động lại không cần quyền Admin..."
-      : "Đang chờ xác nhận quyền Admin..."
-    : state.isAdmin && !system.runAsAdmin
-      ? "Đang chạy quyền Admin trong phiên này — sẽ tắt từ lần khởi động sau."
-      : !state.isAdmin && system.runAsAdmin
-        ? "Đã bật nhưng phiên hiện tại chưa có quyền Admin — cần khởi động lại để áp dụng."
-        : "Cần để gõ trong game và ứng dụng quyền Admin.";
+  const runAsAdminDescription = getRunAsAdminDescription(
+    isRestartingAdmin,
+    pendingAdminTarget,
+    state.isAdmin,
+    system.runAsAdmin
+  );
 
   const handleExitCore = async () => {
     setIsExitOpen(false);
@@ -304,7 +305,6 @@ export function SystemPage({
     onNotify("Đang thoát AthKey...");
   };
 
-  const isDarkUi = ui.theme === "dark" || (ui.theme === "system" && systemIsDark);
   const currentAccent = resolveAccentColor(ui.accentColor);
   const currentAccentLabel =
     ACCENT_PALETTES.find((item) => item.value === currentAccent)?.label ?? "Xanh dương";
@@ -321,7 +321,7 @@ export function SystemPage({
           <div className="radio-grid">
             {(
               [
-                { value: "system", label: `Hệ thống (${systemIsDark ? "Tối" : "Sáng"})` },
+                { value: "system", label: `Hệ thống (${isSystemDark ? "Tối" : "Sáng"})` },
                 { value: "dark", label: "Tối" },
                 { value: "light", label: "Sáng" }
               ] as Array<{ value: ThemeMode; label: string }>

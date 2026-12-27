@@ -2,6 +2,24 @@ import type { HotkeyConfig } from "../types/athkey";
 
 export const EMPTY_KEY_CODE = 0xfe;
 
+export const DEFAULT_SWITCH_HOTKEY: HotkeyConfig = {
+  ctrl: true,
+  shift: true,
+  alt: false,
+  win: false,
+  keyCode: EMPTY_KEY_CODE,
+  beep: false
+};
+
+export const DEFAULT_CONVERT_HOTKEY: HotkeyConfig = {
+  ctrl: true,
+  shift: true,
+  alt: false,
+  win: false,
+  keyCode: 0x78,
+  beep: false
+};
+
 export const INPUT_TYPES = [
   { value: 0, label: "Telex" },
   { value: 1, label: "VNI" },
@@ -51,7 +69,7 @@ const CODE_TO_VK: Record<string, number> = {
   Slash: 0xbf
 };
 
-export function vkToLabel(keyCode: number): string {
+function vkToLabel(keyCode: number): string {
   if (keyCode === EMPTY_KEY_CODE || keyCode === 0) {
     return "";
   }
@@ -76,11 +94,6 @@ export function formatHotkeyParts(hk: HotkeyConfig): string[] {
   const keyLabel = vkToLabel(hk.keyCode);
   if (keyLabel) parts.push(keyLabel);
   return parts;
-}
-
-export function formatHotkey(hk: HotkeyConfig): string {
-  const parts = formatHotkeyParts(hk);
-  return parts.length > 0 ? parts.join(" + ") : "Chưa đặt";
 }
 
 export function keyboardEventToVk(e: KeyboardEvent): number | null {
