@@ -32,6 +32,7 @@
 /Sources/AthKey/win32/AthKeyUI/Release/
 /dist/
 /docs/
+/TEST_PLAN.md
 
 **/node_modules/
 /Sources/AthKey/win32/ui-web/dist/
