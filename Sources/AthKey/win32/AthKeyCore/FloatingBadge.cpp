@@ -25,7 +25,6 @@ constexpr BYTE kExitCutoffAlpha = 22;
 constexpr UINT kMaxEnterDurationMs = 64;
 constexpr float kBadgeSizeDip = 42.0f;
 constexpr float kCornerRadiusDip = 11.0f;
-constexpr float kFontSizeDip = 18.0f;
 constexpr float kCanvasPaddingDip = 10.0f;
 constexpr float kEdgeMarginDip = 24.0f;
 constexpr float kCursorOffsetXDip = 14.0f;
@@ -507,79 +506,7 @@ void FloatingBadge::renderBadgeBitmap(bool isVietnamese, UINT dpi, bool isDark, 
         g.FillPath(&shadowBrush, &shadowPath);
     }
 
-    Gdiplus::GraphicsPath bodyPath;
-    openkey::badge::addRoundedRectPath(bodyPath, padding, padding, badgeSize, badgeSize, cornerRadius);
-
-    Gdiplus::Color borderColor;
-    Gdiplus::Color textColor;
-    const wchar_t* label = L"V";
-
-    if (isVietnamese) {
-        const openkey::badge::AccentBadgePalette& pal = openkey::badge::resolveAccentPalette(accentColor);
-        Gdiplus::LinearGradientBrush fillBrush(
-            Gdiplus::PointF(padding, padding),
-            Gdiplus::PointF(padding, padding + badgeSize),
-            Gdiplus::Color(255, pal.topR, pal.topG, pal.topB),
-            Gdiplus::Color(255, pal.botR, pal.botG, pal.botB)
-        );
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(pal.rimA, pal.rimR, pal.rimG, pal.rimB);
-        textColor = Gdiplus::Color(255, 255, 255, 255);
-        label = L"V";
-    } else if (isDark) {
-        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 38, 38, 38));
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(255, 142, 142, 142);
-        textColor = Gdiplus::Color(255, 245, 245, 245);
-        label = L"E";
-    } else {
-        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 255, 255, 255));
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(255, 138, 138, 138);
-        textColor = Gdiplus::Color(255, 26, 26, 26);
-        label = L"E";
-    }
-
-    float strokeWidth = (std::max)(1.0f, 1.2f * scale);
-    float strokeInset = strokeWidth * 0.5f;
-    Gdiplus::GraphicsPath borderPath;
-    openkey::badge::addRoundedRectPath(
-        borderPath,
-        padding + strokeInset,
-        padding + strokeInset,
-        badgeSize - strokeWidth,
-        badgeSize - strokeWidth,
-        (std::max)(0.0f, cornerRadius - strokeInset)
-    );
-    Gdiplus::Pen borderPen(borderColor, strokeWidth);
-    g.DrawPath(&borderPen, &borderPath);
-
-    Gdiplus::FontFamily fontFamily(L"Segoe UI");
-    Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
-    Gdiplus::GraphicsPath textPath;
-    textPath.AddString(
-        label,
-        -1,
-        &fontFamily,
-        Gdiplus::FontStyleBold,
-        kFontSizeDip * scale,
-        Gdiplus::PointF(0.0f, 0.0f),
-        &format
-    );
-
-    Gdiplus::RectF glyphBounds{};
-    if (textPath.GetBounds(&glyphBounds) == Gdiplus::Ok) {
-        float centerX = padding + badgeSize * 0.5f;
-        float centerY = padding + badgeSize * 0.5f;
-        float offsetX = centerX - (glyphBounds.X + glyphBounds.Width * 0.5f);
-        float offsetY = centerY - (glyphBounds.Y + glyphBounds.Height * 0.5f);
-        Gdiplus::Matrix translate;
-        translate.Translate(offsetX, offsetY);
-        textPath.Transform(&translate);
-    }
-
-    Gdiplus::SolidBrush textBrush(textColor);
-    g.FillPath(&textBrush, &textPath);
+    openkey::badge::paintSquircleBadge(g, padding, padding, badgeSize, cornerRadius, isVietnamese, accentColor, isDark);
 
     HDC screenDc = GetDC(nullptr);
     if (!screenDc) {

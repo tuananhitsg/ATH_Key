@@ -21,7 +21,7 @@ export const ACCENT_PALETTES: readonly AccentPaletteOption[] = [
   { value: "pink", label: "Hồng", lightSwatch: "#c2185b", darkSwatch: "#ff80b5", lightCheck: "#ffffff", darkCheck: "#3a041b" },
   { value: "red", label: "Đỏ", lightSwatch: "#c42b1c", darkSwatch: "#ff8a80", lightCheck: "#ffffff", darkCheck: "#3b0804" },
   { value: "orange", label: "Cam", lightSwatch: "#b84a00", darkSwatch: "#ffb36b", lightCheck: "#ffffff", darkCheck: "#361400" },
-  { value: "slate", label: "Trung tính", lightSwatch: "#475569", darkSwatch: "#cbd5e1", lightCheck: "#ffffff", darkCheck: "#0f172a" }
+  { value: "slate", label: "Trung tính", lightSwatch: "#e5e4e2", darkSwatch: "#e5e4e2", lightCheck: "#18181b", darkCheck: "#18181b" }
 ];
 
 const VALID_ACCENTS = new Set<string>(ACCENT_PALETTES.map((p) => p.value));

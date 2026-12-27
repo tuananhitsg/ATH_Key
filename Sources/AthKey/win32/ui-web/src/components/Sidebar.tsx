@@ -51,8 +51,8 @@ const TOOLTIP_WARM_WINDOW_MS = 200;
 const TOOLTIP_HIDE_DELAY_MS = 120;
 
 const BADGE_GLYPH_PATHS = {
-  vi: "M18.58 5.4L13.76 19.4L10.18 19.4L5.42 5.4L8.82 5.4L11.74 15.14C11.89 15.67 11.99 16.14 12.02 16.54L12.08 16.54C12.12 16.1 12.22 15.63 12.38 15.1L15.28 5.4Z",
-  en: "M16.2 19H7.8V5H15.88V7.57H10.96V10.68H15.53V13.24H10.96V16.44H16.2Z"
+  vi: "M76.5 24.5L56.8 77.5H43.2L23.5 24.5H37.2L49.8 62.6C50 63.2 50 63.2 50.2 62.6L62.8 24.5H76.5Z",
+  en: "M69 77H32V23H67.5V34.2H45.2V44.4H65.2V55.2H45.2V65.8H69V77Z"
 } as const;
 
 export function Sidebar({
@@ -323,9 +323,9 @@ export function Sidebar({
         >
           <svg
             className="lang-badge-glyph"
-            viewBox="0 0 24 24"
-            width="24"
-            height="24"
+            viewBox="0 0 100 100"
+            width="40"
+            height="40"
             fill="currentColor"
             aria-hidden="true"
             focusable="false"

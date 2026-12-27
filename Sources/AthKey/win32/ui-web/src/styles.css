@@ -61,11 +61,20 @@
   --accent: var(--accent-light);
   --accent-hover: var(--accent-hover-light);
   --accent-text: var(--accent-text-light);
-  --badge-vi-top: #0b78d4;
-  --badge-vi-bot: #005a9e;
-  --badge-vi-bg: linear-gradient(180deg, var(--badge-vi-top) 0%, var(--badge-vi-bot) 100%);
-  --badge-vi-rim: rgba(130, 210, 255, 0.38);
-  --badge-vi-glow: rgba(0, 120, 212, 0.32);
+  --badge-en-bg-light: #ffffff;
+  --badge-en-bg-dark: #2a2a2c;
+  --badge-en-rim-light: rgba(0, 0, 0, 0.16);
+  --badge-en-rim-dark: rgba(255, 255, 255, 0.22);
+  --badge-en-text-light: #1f2937;
+  --badge-en-text-dark: #f3f4f6;
+  --badge-en-bg: var(--badge-en-bg-light);
+  --badge-en-rim: var(--badge-en-rim-light);
+  --badge-en-text: var(--badge-en-text-light);
+  --badge-vi-top: #1484e0;
+  --badge-vi-bot: #005fb8;
+  --badge-vi-bg: linear-gradient(135deg, var(--badge-vi-top) 0%, var(--badge-vi-bot) 100%);
+  --badge-vi-rim: rgba(155, 212, 255, 0.48);
+  --badge-vi-rim-end: rgba(155, 212, 255, 0.08);
   --badge-vi-text: #ffffff;
   --danger: var(--danger-light);
   --success: var(--success-light);
@@ -85,10 +94,10 @@
   --accent-hover-dark: #72ddd3;
   --accent-text-light: #ffffff;
   --accent-text-dark: #002626;
-  --badge-vi-top: #0d9488;
-  --badge-vi-bot: #0f766e;
-  --badge-vi-rim: rgba(153, 246, 228, 0.36);
-  --badge-vi-glow: rgba(13, 148, 136, 0.32);
+  --badge-vi-top: #14a396;
+  --badge-vi-bot: #0d766e;
+  --badge-vi-rim: rgba(153, 246, 228, 0.48);
+  --badge-vi-rim-end: rgba(153, 246, 228, 0.08);
 }
 
 :root[data-accent="green"] {
@@ -98,10 +107,10 @@
   --accent-hover-dark: #84d679;
   --accent-text-light: #ffffff;
   --accent-text-dark: #042604;
-  --badge-vi-top: #158c15;
-  --badge-vi-bot: #0f6b0f;
-  --badge-vi-rim: rgba(167, 243, 167, 0.36);
-  --badge-vi-glow: rgba(21, 140, 21, 0.32);
+  --badge-vi-top: #1e9622;
+  --badge-vi-bot: #0f6d13;
+  --badge-vi-rim: rgba(167, 243, 167, 0.48);
+  --badge-vi-rim-end: rgba(167, 243, 167, 0.08);
 }
 
 :root[data-accent="purple"] {
@@ -111,10 +120,10 @@
   --accent-hover-dark: #c7b8ff;
   --accent-text-light: #ffffff;
   --accent-text-dark: #1c0e45;
-  --badge-vi-top: #7c5ce6;
-  --badge-vi-bot: #5b3cc4;
-  --badge-vi-rim: rgba(216, 198, 255, 0.38);
-  --badge-vi-glow: rgba(124, 92, 230, 0.32);
+  --badge-vi-top: #8364ec;
+  --badge-vi-bot: #593bc4;
+  --badge-vi-rim: rgba(216, 198, 255, 0.48);
+  --badge-vi-rim-end: rgba(216, 198, 255, 0.08);
 }
 
 :root[data-accent="pink"] {
@@ -124,10 +133,10 @@
   --accent-hover-dark: #ff9ec7;
   --accent-text-light: #ffffff;
   --accent-text-dark: #3a041b;
-  --badge-vi-top: #d62872;
-  --badge-vi-bot: #a8144e;
-  --badge-vi-rim: rgba(255, 192, 220, 0.36);
-  --badge-vi-glow: rgba(214, 40, 114, 0.32);
+  --badge-vi-top: #de337d;
+  --badge-vi-bot: #a81852;
+  --badge-vi-rim: rgba(255, 192, 220, 0.48);
+  --badge-vi-rim-end: rgba(255, 192, 220, 0.08);
 }
 
 :root[data-accent="red"] {
@@ -137,10 +146,10 @@
   --accent-hover-dark: #ffa69e;
   --accent-text-light: #ffffff;
   --accent-text-dark: #3b0804;
-  --badge-vi-top: #d63828;
-  --badge-vi-bot: #b52316;
-  --badge-vi-rim: rgba(255, 196, 190, 0.36);
-  --badge-vi-glow: rgba(196, 43, 28, 0.32);
+  --badge-vi-top: #df4333;
+  --badge-vi-bot: #b02517;
+  --badge-vi-rim: rgba(255, 196, 190, 0.48);
+  --badge-vi-rim-end: rgba(255, 196, 190, 0.08);
 }
 
 :root[data-accent="orange"] {
@@ -150,23 +159,29 @@
   --accent-hover-dark: #ffc58c;
   --accent-text-light: #ffffff;
   --accent-text-dark: #361400;
-  --badge-vi-top: #d96200;
-  --badge-vi-bot: #a84400;
-  --badge-vi-rim: rgba(255, 214, 170, 0.36);
-  --badge-vi-glow: rgba(217, 98, 0, 0.32);
+  --badge-vi-top: #e06b0b;
+  --badge-vi-bot: #ae4800;
+  --badge-vi-rim: rgba(255, 214, 170, 0.48);
+  --badge-vi-rim-end: rgba(255, 214, 170, 0.08);
 }
 
 :root[data-accent="slate"] {
-  --accent-light: #475569;
-  --accent-dark: #cbd5e1;
-  --accent-hover-light: #334155;
-  --accent-hover-dark: #e2e8f0;
+  --accent-light: #57534e;
+  --accent-dark: #e5e4e2;
+  --accent-hover-light: #44403c;
+  --accent-hover-dark: #f2f1ef;
   --accent-text-light: #ffffff;
-  --accent-text-dark: #0f172a;
-  --badge-vi-top: #52627a;
-  --badge-vi-bot: #334155;
-  --badge-vi-rim: rgba(203, 213, 225, 0.36);
-  --badge-vi-glow: rgba(51, 65, 85, 0.34);
+  --accent-text-dark: #18181b;
+  --badge-vi-top: #ecebe8;
+  --badge-vi-bot: #d4d2ce;
+  --badge-vi-rim: rgba(0, 0, 0, 0.18);
+  --badge-vi-rim-end: rgba(0, 0, 0, 0.08);
+  --badge-vi-text: #18181b;
+}
+
+:root[data-accent="slate"]:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --badge-vi-rim: rgba(255, 255, 255, 0.65);
+  --badge-vi-rim-end: rgba(255, 255, 255, 0.14);
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
@@ -192,6 +207,9 @@
   --accent: var(--accent-dark);
   --accent-hover: var(--accent-hover-dark);
   --accent-text: var(--accent-text-dark);
+  --badge-en-bg: var(--badge-en-bg-dark);
+  --badge-en-rim: var(--badge-en-rim-dark);
+  --badge-en-text: var(--badge-en-text-dark);
   --danger: var(--danger-dark);
   --success: var(--success-dark);
   --warning: var(--warning-dark);
@@ -218,11 +236,19 @@
     --accent: var(--accent-dark);
     --accent-hover: var(--accent-hover-dark);
     --accent-text: var(--accent-text-dark);
+    --badge-en-bg: var(--badge-en-bg-dark);
+    --badge-en-rim: var(--badge-en-rim-dark);
+    --badge-en-text: var(--badge-en-text-dark);
     --danger: var(--danger-dark);
     --success: var(--success-dark);
     --warning: var(--warning-dark);
     --scroll-thumb: var(--scroll-thumb-dark);
     --scroll-track: var(--scroll-track-dark);
+  }
+
+  :root[data-accent="slate"]:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --badge-vi-rim: rgba(255, 255, 255, 0.65);
+    --badge-vi-rim-end: rgba(255, 255, 255, 0.14);
   }
 }
 
@@ -245,11 +271,19 @@
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
     --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+    --badge-en-bg: light-dark(var(--badge-en-bg-light), var(--badge-en-bg-dark));
+    --badge-en-rim: light-dark(var(--badge-en-rim-light), var(--badge-en-rim-dark));
+    --badge-en-text: light-dark(var(--badge-en-text-light), var(--badge-en-text-dark));
     --danger: light-dark(var(--danger-light), var(--danger-dark));
     --success: light-dark(var(--success-light), var(--success-dark));
     --warning: light-dark(var(--warning-light), var(--warning-dark));
     --scroll-thumb: light-dark(var(--scroll-thumb-light), var(--scroll-thumb-dark));
     --scroll-track: light-dark(var(--scroll-track-light), var(--scroll-track-dark));
+  }
+
+  :root[data-accent="slate"] {
+    --badge-vi-rim: light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.65));
+    --badge-vi-rim-end: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.14));
   }
 }
 
@@ -453,23 +487,25 @@ body,
   width: 40px;
   height: 40px;
   padding: 0;
-  border-radius: 11px;
-  border: 1px solid var(--border-strong);
-  background-color: var(--surface);
+  border-radius: 10.5px;
+  border: 1px solid var(--badge-en-rim);
+  background-color: var(--badge-en-bg);
   cursor: pointer;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .lang-badge-btn::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  background: var(--badge-vi-bg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  inset: -1px;
+  border-radius: 10.5px;
+  border: 1px solid transparent;
+  background:
+    var(--badge-vi-bg) padding-box,
+    linear-gradient(135deg, var(--badge-vi-rim) 0%, var(--badge-vi-rim-end) 100%) border-box;
   opacity: 0;
   pointer-events: none;
 }
@@ -478,8 +514,8 @@ body,
   position: relative;
   z-index: 1;
   display: block;
-  width: 24px;
-  height: 24px;
+  width: 100%;
+  height: 100%;
   flex-shrink: 0;
   pointer-events: none;
 }
@@ -510,8 +546,7 @@ body,
 
 .lang-badge-btn.is-vi {
   color: var(--badge-vi-text);
-  border-color: var(--badge-vi-rim);
-  box-shadow: 0 3px 9px var(--badge-vi-glow);
+  border-color: transparent;
 }
 
 .lang-badge-btn.is-vi::before {
@@ -524,8 +559,8 @@ body,
 }
 
 .lang-badge-btn.is-en {
-  color: var(--text);
-  border-color: var(--control-border);
+  color: var(--badge-en-text);
+  border-color: var(--badge-en-rim);
 }
 
 .sidebar-brand-text {
@@ -972,7 +1007,7 @@ body,
 .chip.is-vi {
   background: var(--badge-vi-bg);
   color: var(--badge-vi-text);
-  border-color: transparent;
+  border-color: var(--badge-vi-rim);
 }
 
 .chip.is-warn {
@@ -1591,6 +1626,7 @@ body,
 .hero-lang-pill.is-vi {
   background: var(--badge-vi-bg);
   color: var(--badge-vi-text);
+  border: 1px solid var(--badge-vi-rim);
 }
 
 .hero-lang-pill.is-en {
@@ -1713,7 +1749,7 @@ body,
 .lang-pill-toggle.is-vi {
   background: var(--badge-vi-bg);
   color: var(--badge-vi-text);
-  border-color: transparent;
+  border-color: var(--badge-vi-rim);
 }
 
 .lang-pill-toggle.is-en {

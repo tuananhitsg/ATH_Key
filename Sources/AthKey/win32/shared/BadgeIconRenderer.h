@@ -10,27 +10,30 @@ namespace openkey::badge {
 
 struct AccentBadgePalette {
     const char* name;
-    BYTE topR;
-    BYTE topG;
-    BYTE topB;
-    BYTE botR;
-    BYTE botG;
-    BYTE botB;
+    BYTE startR;
+    BYTE startG;
+    BYTE startB;
+    BYTE endR;
+    BYTE endG;
+    BYTE endB;
     BYTE rimR;
     BYTE rimG;
     BYTE rimB;
-    BYTE rimA;
+    BYTE glyphR;
+    BYTE glyphG;
+    BYTE glyphB;
+    bool hasLightFill;
 };
 
 constexpr AccentBadgePalette kAccentBadgePalettes[] = {
-    { "blue",   11,  120, 212, 0,   90,  158, 130, 210, 255, 96 },
-    { "teal",   13,  148, 136, 15,  118, 110, 153, 246, 228, 92 },
-    { "green",  21,  140, 21,  15,  107, 15,  167, 243, 167, 92 },
-    { "purple", 124, 92,  230, 91,  60,  196, 216, 198, 255, 96 },
-    { "pink",   214, 40,  114, 168, 20,  78,  255, 192, 220, 92 },
-    { "red",    214, 56,  40,  181, 35,  22,  255, 196, 190, 92 },
-    { "orange", 217, 98,  0,   168, 68,  0,   255, 214, 170, 92 },
-    { "slate",  82,  98,  122, 51,  65,  85,  203, 213, 225, 92 },
+    { "blue",   20,  132, 224, 0,   95,  184, 155, 212, 255, 255, 255, 255, false },
+    { "teal",   20,  163, 150, 13,  118, 110, 153, 246, 228, 255, 255, 255, false },
+    { "green",  30,  150, 34,  15,  109, 19,  167, 243, 167, 255, 255, 255, false },
+    { "purple", 131, 100, 236, 89,  59,  196, 216, 198, 255, 255, 255, 255, false },
+    { "pink",   222, 51,  125, 168, 24,  82,  255, 192, 220, 255, 255, 255, false },
+    { "red",    223, 67,  51,  176, 37,  23,  255, 196, 190, 255, 255, 255, false },
+    { "orange", 224, 107, 11,  174, 72,  0,   255, 214, 170, 255, 255, 255, false },
+    { "slate",  236, 235, 232, 212, 210, 206, 255, 255, 255, 24,  24,  27,  true  },
 };
 
 inline const AccentBadgePalette& resolveAccentPalette(const std::string& accentColor) {
@@ -62,6 +65,147 @@ inline void addRoundedRectPath(
     path.AddArc(x + width - diameter, y + height - diameter, diameter, diameter, 0.0f, 90.0f);
     path.AddArc(x, y + height - diameter, diameter, diameter, 90.0f, 90.0f);
     path.CloseFigure();
+}
+
+inline void addBadgeGlyphPath(
+    Gdiplus::GraphicsPath& path,
+    float x,
+    float y,
+    float size,
+    bool isVietnamese
+) {
+    auto mapX = [x, size](float coordX) -> float {
+        return x + ((coordX - 2.0f) / 96.0f) * size;
+    };
+    auto mapY = [y, size](float coordY) -> float {
+        return y + ((coordY - 2.0f) / 96.0f) * size;
+    };
+
+    if (isVietnamese) {
+        const Gdiplus::PointF points[] = {
+            Gdiplus::PointF(mapX(76.5f), mapY(24.5f)),
+            Gdiplus::PointF(mapX(56.8f), mapY(77.5f)),
+            Gdiplus::PointF(mapX(43.2f), mapY(77.5f)),
+            Gdiplus::PointF(mapX(23.5f), mapY(24.5f)),
+            Gdiplus::PointF(mapX(37.2f), mapY(24.5f)),
+            Gdiplus::PointF(mapX(50.0f), mapY(62.9f)),
+            Gdiplus::PointF(mapX(62.8f), mapY(24.5f)),
+        };
+        path.AddPolygon(points, 7);
+    } else {
+        const Gdiplus::PointF points[] = {
+            Gdiplus::PointF(mapX(69.0f), mapY(77.0f)),
+            Gdiplus::PointF(mapX(32.0f), mapY(77.0f)),
+            Gdiplus::PointF(mapX(32.0f), mapY(23.0f)),
+            Gdiplus::PointF(mapX(67.5f), mapY(23.0f)),
+            Gdiplus::PointF(mapX(67.5f), mapY(34.2f)),
+            Gdiplus::PointF(mapX(45.2f), mapY(34.2f)),
+            Gdiplus::PointF(mapX(45.2f), mapY(44.4f)),
+            Gdiplus::PointF(mapX(65.2f), mapY(44.4f)),
+            Gdiplus::PointF(mapX(65.2f), mapY(55.2f)),
+            Gdiplus::PointF(mapX(45.2f), mapY(55.2f)),
+            Gdiplus::PointF(mapX(45.2f), mapY(65.8f)),
+            Gdiplus::PointF(mapX(69.0f), mapY(65.8f)),
+        };
+        path.AddPolygon(points, 12);
+    }
+}
+
+inline void paintSquircleBadge(
+    Gdiplus::Graphics& g,
+    float x,
+    float y,
+    float size,
+    float radius,
+    bool isVietnamese,
+    const std::string& accentColor,
+    bool isDark
+) {
+    Gdiplus::GraphicsPath bodyPath;
+    addRoundedRectPath(bodyPath, x, y, size, size, radius);
+
+    Gdiplus::PointF gradStart(x - 0.5f, y - 0.5f);
+    Gdiplus::PointF gradEnd(x + size + 0.5f, y + size + 0.5f);
+
+    float strokeWidth = size >= 64.0f ? size * 0.021f : (size >= 28.0f ? 1.15f : 1.0f);
+    float strokeInset = strokeWidth * 0.5f;
+    Gdiplus::GraphicsPath borderPath;
+    addRoundedRectPath(
+        borderPath,
+        x + strokeInset,
+        y + strokeInset,
+        size - strokeWidth,
+        size - strokeWidth,
+        (std::max)(0.0f, radius - strokeInset)
+    );
+
+    Gdiplus::Color glyphColor;
+
+    if (isVietnamese) {
+        const AccentBadgePalette& pal = resolveAccentPalette(accentColor);
+        Gdiplus::LinearGradientBrush fillBrush(
+            gradStart,
+            gradEnd,
+            Gdiplus::Color(255, pal.startR, pal.startG, pal.startB),
+            Gdiplus::Color(255, pal.endR, pal.endG, pal.endB)
+        );
+        fillBrush.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        g.FillPath(&fillBrush, &bodyPath);
+
+        Gdiplus::Color rimStartColor = (pal.hasLightFill && !isDark)
+            ? Gdiplus::Color(size <= 20.0f ? 72 : 48, 0, 0, 0)
+            : Gdiplus::Color(pal.hasLightFill ? 166 : 122, pal.rimR, pal.rimG, pal.rimB);
+        Gdiplus::Color rimEndColor = (pal.hasLightFill && !isDark)
+            ? Gdiplus::Color(size <= 20.0f ? 42 : 24, 0, 0, 0)
+            : Gdiplus::Color(pal.hasLightFill ? 36 : 20, pal.rimR, pal.rimG, pal.rimB);
+
+        Gdiplus::LinearGradientBrush rimBrush(
+            gradStart,
+            gradEnd,
+            rimStartColor,
+            rimEndColor
+        );
+        rimBrush.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        Gdiplus::Pen borderPen(&rimBrush, strokeWidth);
+        g.DrawPath(&borderPen, &borderPath);
+
+        glyphColor = Gdiplus::Color(255, pal.glyphR, pal.glyphG, pal.glyphB);
+    } else if (isDark) {
+        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 42, 42, 44));
+        g.FillPath(&fillBrush, &bodyPath);
+
+        Gdiplus::LinearGradientBrush rimBrush(
+            gradStart,
+            gradEnd,
+            Gdiplus::Color(size <= 20.0f ? 88 : 62, 255, 255, 255),
+            Gdiplus::Color(size <= 20.0f ? 48 : 32, 255, 255, 255)
+        );
+        rimBrush.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        Gdiplus::Pen borderPen(&rimBrush, strokeWidth);
+        g.DrawPath(&borderPen, &borderPath);
+
+        glyphColor = Gdiplus::Color(255, 243, 244, 246);
+    } else {
+        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 255, 255, 255));
+        g.FillPath(&fillBrush, &bodyPath);
+
+        Gdiplus::LinearGradientBrush rimBrush(
+            gradStart,
+            gradEnd,
+            Gdiplus::Color(size <= 20.0f ? 68 : 46, 0, 0, 0),
+            Gdiplus::Color(size <= 20.0f ? 40 : 28, 0, 0, 0)
+        );
+        rimBrush.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        Gdiplus::Pen borderPen(&rimBrush, strokeWidth);
+        g.DrawPath(&borderPen, &borderPath);
+
+        glyphColor = Gdiplus::Color(255, 31, 41, 55);
+    }
+
+    Gdiplus::GraphicsPath glyphPath;
+    addBadgeGlyphPath(glyphPath, x, y, size, isVietnamese);
+    Gdiplus::SolidBrush glyphBrush(glyphColor);
+    g.FillPath(&glyphBrush, &glyphPath);
 }
 
 inline bool querySystemAppsDarkTheme() {
@@ -126,84 +270,12 @@ inline HICON createSquircleBadgeIcon(
 
     float minDim = static_cast<float>((std::min)(width, height));
     float inset = minDim >= 24.0f ? 1.0f : 0.5f;
-    float bodyW = static_cast<float>(width) - inset * 2.0f;
-    float bodyH = static_cast<float>(height) - inset * 2.0f;
-    float radius = (std::max)(3.0f, minDim * 0.26f);
+    float size = minDim - inset * 2.0f;
+    float offsetX = (static_cast<float>(width) - size) * 0.5f;
+    float offsetY = (static_cast<float>(height) - size) * 0.5f;
+    float radius = (std::max)(3.0f, size * 0.26f);
 
-    Gdiplus::GraphicsPath bodyPath;
-    addRoundedRectPath(bodyPath, inset, inset, bodyW, bodyH, radius);
-
-    Gdiplus::Color borderColor;
-    Gdiplus::Color textColor;
-    const wchar_t* label = L"V";
-
-    if (isVietnamese) {
-        const AccentBadgePalette& pal = resolveAccentPalette(accentColor);
-        Gdiplus::LinearGradientBrush fillBrush(
-            Gdiplus::PointF(inset, inset),
-            Gdiplus::PointF(inset, inset + bodyH),
-            Gdiplus::Color(255, pal.topR, pal.topG, pal.topB),
-            Gdiplus::Color(255, pal.botR, pal.botG, pal.botB)
-        );
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(pal.rimA, pal.rimR, pal.rimG, pal.rimB);
-        textColor = Gdiplus::Color(255, 255, 255, 255);
-        label = L"V";
-    } else if (isDark) {
-        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 38, 38, 38));
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(255, 142, 142, 142);
-        textColor = Gdiplus::Color(255, 245, 245, 245);
-        label = L"E";
-    } else {
-        Gdiplus::SolidBrush fillBrush(Gdiplus::Color(255, 255, 255, 255));
-        g.FillPath(&fillBrush, &bodyPath);
-        borderColor = Gdiplus::Color(255, 138, 138, 138);
-        textColor = Gdiplus::Color(255, 26, 26, 26);
-        label = L"E";
-    }
-
-    float strokeWidth = minDim >= 28.0f ? 1.2f : 1.0f;
-    float strokeInset = strokeWidth * 0.5f;
-    Gdiplus::GraphicsPath borderPath;
-    addRoundedRectPath(
-        borderPath,
-        inset + strokeInset,
-        inset + strokeInset,
-        bodyW - strokeWidth,
-        bodyH - strokeWidth,
-        (std::max)(0.0f, radius - strokeInset)
-    );
-    Gdiplus::Pen borderPen(borderColor, strokeWidth);
-    g.DrawPath(&borderPen, &borderPath);
-
-    Gdiplus::FontFamily fontFamily(L"Segoe UI");
-    Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
-    Gdiplus::GraphicsPath textPath;
-    float fontSize = minDim * 0.62f;
-    textPath.AddString(
-        label,
-        -1,
-        &fontFamily,
-        Gdiplus::FontStyleBold,
-        fontSize,
-        Gdiplus::PointF(0.0f, 0.0f),
-        &format
-    );
-
-    Gdiplus::RectF glyphBounds{};
-    if (textPath.GetBounds(&glyphBounds) == Gdiplus::Ok) {
-        float centerX = static_cast<float>(width) * 0.5f;
-        float centerY = static_cast<float>(height) * 0.5f;
-        float offsetX = centerX - (glyphBounds.X + glyphBounds.Width * 0.5f);
-        float offsetY = centerY - (glyphBounds.Y + glyphBounds.Height * 0.5f);
-        Gdiplus::Matrix translate;
-        translate.Translate(offsetX, offsetY);
-        textPath.Transform(&translate);
-    }
-
-    Gdiplus::SolidBrush textBrush(textColor);
-    g.FillPath(&textBrush, &textPath);
+    paintSquircleBadge(g, offsetX, offsetY, size, radius, isVietnamese, accentColor, isDark);
 
     HICON result = nullptr;
     if (canvas.GetHICON(&result) != Gdiplus::Ok) {
