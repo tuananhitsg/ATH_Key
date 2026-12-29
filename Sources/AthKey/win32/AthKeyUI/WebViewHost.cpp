@@ -178,7 +178,7 @@ WebViewHost::~WebViewHost() {
 }
 
 std::wstring WebViewHost::buildStartUrl() const {
-    std::wstring url = options.isDevMode ? options.devUrl : L"https://athkey.local/index.html";
+    std::wstring url = options.isDevMode ? options.devUrl : L"https://athkey.example/index.html";
     if (!options.initialTab.empty()) {
         url += (url.find(L'?') == std::wstring::npos) ? L"?tab=" : L"&tab=";
         url += options.initialTab;
@@ -326,14 +326,14 @@ void WebViewHost::configureWebView() {
     if (SUCCEEDED(webview->QueryInterface(__uuidof(ICoreWebView2_3), reinterpret_cast<void**>(&webview3))) && webview3) {
         if (!options.isDevMode) {
             webview3->SetVirtualHostNameToFolderMapping(
-                L"athkey.local",
+                L"athkey.example",
                 options.uiDistDir.c_str(),
                 COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW
             );
         }
         if (!options.mediaDir.empty()) {
             webview3->SetVirtualHostNameToFolderMapping(
-                L"athkey-media.local",
+                L"athkey-media.example",
                 options.mediaDir.c_str(),
                 COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW
             );

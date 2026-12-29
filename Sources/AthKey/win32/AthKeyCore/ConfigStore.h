@@ -1,6 +1,10 @@
 #pragma once
 
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <windows.h>
 
 #include "../shared/ConfigSchema.h"
@@ -21,7 +25,9 @@ public:
     bool saveMacrosNow();
     void scheduleDeferredSave();
     void scheduleSaveSmartSwitch();
+    void flush();
     void flushPendingSaves();
+    void shutdown();
 
     void syncFromGlobalsAndSave();
     void syncMacrosFromEngineAndSave();
@@ -41,6 +47,9 @@ public:
 
 private:
     ConfigStore() = default;
+    ~ConfigStore();
+
+    static VOID CALLBACK onDeferredSaveTimer(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime);
 
     void resolvePaths();
     bool loadOnly();
@@ -49,6 +58,10 @@ private:
     void applyMacrosToEngine();
     void captureFromGlobals();
     void captureSmartSwitchFromEngine();
+    void commitDeferredSaveAsync();
+    void enqueueCurrentConfigSnapshot();
+    void enqueueConfigSnapshot(std::wstring targetPath, std::string snapshot);
+    void runWriterLoop();
 
     openkey::AppConfig config;
     openkey::MacrosFile macros;
@@ -59,9 +72,20 @@ private:
     bool isPortable = false;
     bool hasResolvedPaths = false;
     bool hasLoaded = false;
+    bool shouldSaveLoadedConfig = false;
+    bool shouldSaveLoadedMacros = false;
     bool hasPendingSmartSwitchSave = false;
     UINT_PTR smartSwitchTimerId = 0;
     bool hasAppliedStartup = false;
     bool lastRunWithWindows = false;
     bool lastRunAsAdmin = false;
+    std::mutex writerMutex;
+    std::condition_variable writerWakeCv;
+    std::condition_variable writerDoneCv;
+    std::thread writerThread;
+    std::wstring pendingWritePath;
+    std::string pendingSnapshot;
+    uint64_t queuedGeneration = 0;
+    uint64_t completedGeneration = 0;
+    bool isWriterStopping = false;
 };

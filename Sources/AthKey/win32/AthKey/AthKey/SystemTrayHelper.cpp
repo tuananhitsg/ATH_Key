@@ -15,7 +15,10 @@ redistribute your new version, it MUST be open source.
 #include "AppDelegate.h"
 #include "ConfigStore.h"
 #include "IpcServer.h"
+#include "MediaStore.h"
+#include "ProcessLauncher.h"
 #include "../../shared/BadgeIconRenderer.h"
+#include <algorithm>
 
 #pragma comment(lib, "gdiplus.lib")
 
@@ -58,6 +61,10 @@ static HMENU otherCode;
 
 static NOTIFYICONDATA nid;
 static HWND trayWindow = nullptr;
+constexpr UINT_PTR kTraySingleClickTimerId = 0x5101;
+constexpr UINT kMaxSingleClickDelayMs = 220;
+static bool shouldIgnoreNextLeftUp = false;
+static bool hasPendingSingleClick = false;
 
 map<UINT, LPCTSTR> menuData = {
 	{POPUP_VIET_ON_OFF, _T("Bật Tiếng Việt")},
@@ -99,13 +106,40 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 	case kMsgIpcDeferred:
 		IpcServer::getInstance().handleDeferredOnMainThread(wParam);
 		return 0;
-	case WM_TRAYMESSAGE: {
-		if (lParam == WM_LBUTTONDBLCLK) {
-			AppDelegate::getInstance()->onControlPanel();
+	case WM_TIMER:
+		if (wParam == kTraySingleClickTimerId) {
+			KillTimer(hWnd, kTraySingleClickTimerId);
+			if (hasPendingSingleClick) {
+				hasPendingSingleClick = false;
+				AppDelegate::getInstance()->onToggleVietnamese();
+			}
+			return 0;
 		}
-		if (lParam == WM_LBUTTONUP) {
-			AppDelegate::getInstance()->onToggleVietnamese();
+		return DefWindowProc(hWnd, message, wParam, lParam);
+	case WM_TRAYMESSAGE: {
+		if (lParam == WM_LBUTTONDOWN) {
+			shouldIgnoreNextLeftUp = false;
+		} else if (lParam == WM_LBUTTONDBLCLK) {
+			KillTimer(hWnd, kTraySingleClickTimerId);
+			hasPendingSingleClick = false;
+			shouldIgnoreNextLeftUp = true;
+			AppDelegate::getInstance()->onControlPanel();
+		} else if (lParam == WM_LBUTTONUP) {
+			if (shouldIgnoreNextLeftUp) {
+				shouldIgnoreNextLeftUp = false;
+			} else {
+				UINT delayMs = (std::min)(static_cast<UINT>(GetDoubleClickTime()), kMaxSingleClickDelayMs);
+				if (delayMs == 0) {
+					delayMs = 1;
+				}
+				hasPendingSingleClick = true;
+				SetTimer(hWnd, kTraySingleClickTimerId, delayMs, nullptr);
+			}
 		} else if (lParam == WM_RBUTTONDOWN) {
+			if (hasPendingSingleClick) {
+				KillTimer(hWnd, kTraySingleClickTimerId);
+				hasPendingSingleClick = false;
+			}
 			POINT curPoint;
 			GetCursorPos(&curPoint);
 			SetForegroundWindow(hWnd);
@@ -186,6 +220,22 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 			invalidateTraySystemTheme();
 		}
 		SystemTrayHelper::updateData();
+		return 0;
+	case WM_QUERYENDSESSION:
+		ConfigStore::getInstance().flush();
+		return TRUE;
+	case WM_ENDSESSION:
+		if (wParam != FALSE) {
+			ConfigStore::getInstance().flush();
+			ProcessLauncher::shutdown();
+			MediaStore::getInstance().shutdown();
+			ConfigStore::getInstance().shutdown();
+		}
+		return 0;
+	case WM_DESTROY:
+		KillTimer(hWnd, kTraySingleClickTimerId);
+		hasPendingSingleClick = false;
+		shouldIgnoreNextLeftUp = false;
 		return 0;
 	default:
 		// if the taskbar is restarted, add the system tray icon again

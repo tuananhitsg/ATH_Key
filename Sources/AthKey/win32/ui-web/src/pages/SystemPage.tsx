@@ -18,6 +18,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { BackgroundSettingsPanel } from "../components/BackgroundSettingsPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SettingCard, ToggleCard } from "../components/ToggleCard";
+import { BADGE_POSITIONS } from "../lib/badge";
 import {
   DEFAULT_CHROMIUM_APPS,
   exitCore,
@@ -48,14 +49,6 @@ interface SystemPageProps {
   scrollTargetId?: string | null;
   onScrollTargetHandled?: () => void;
 }
-
-export const BADGE_POSITIONS: Array<{ value: BadgePosition; label: string }> = [
-  { value: "near-caret", label: "Gần con trỏ gõ" },
-  { value: "near-cursor", label: "Gần chuột" },
-  { value: "bottom-right", label: "Dưới phải" },
-  { value: "bottom-center", label: "Dưới giữa" },
-  { value: "top-right", label: "Trên phải" }
-];
 
 const DURATION_PREVIEW_KEYS = new Set([
   "ArrowLeft",

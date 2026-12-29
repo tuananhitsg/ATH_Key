@@ -33,7 +33,9 @@ export function HotkeyRecorder({
   const heldModifiersRef = useRef({ ctrl: false, alt: false, win: false, shift: false });
   const peakModifiersRef = useRef({ ctrl: false, alt: false, win: false, shift: false });
   const valueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
   valueRef.current = value;
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     if (!isRecording) {
@@ -71,7 +73,7 @@ export function HotkeyRecorder({
       if (vk === null) {
         return;
       }
-      onChange({
+      onChangeRef.current({
         ...valueRef.current,
         ctrl: e.ctrlKey,
         alt: e.altKey,
@@ -102,7 +104,7 @@ export function HotkeyRecorder({
       const peakCount = Number(peak.ctrl) + Number(peak.alt) + Number(peak.shift) + Number(peak.win);
 
       if (!anyHeld && peakCount >= 1) {
-        onChange({
+        onChangeRef.current({
           ...valueRef.current,
           ctrl: peak.ctrl,
           alt: peak.alt,
@@ -120,7 +122,7 @@ export function HotkeyRecorder({
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("keyup", handleKeyUp, true);
     };
-  }, [isRecording, onChange]);
+  }, [isRecording]);
 
   const parts = formatHotkeyParts(value);
 

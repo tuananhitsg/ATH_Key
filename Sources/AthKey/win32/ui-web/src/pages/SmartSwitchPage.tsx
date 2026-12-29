@@ -1,5 +1,5 @@
 import { AppWindow, Languages, Plus, Search, Trash2 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { memo, useCallback, useMemo, useState, type FormEvent } from "react";
 import { ProcessPickerModal } from "../components/ProcessPickerModal";
 import { ToggleCard } from "../components/ToggleCard";
 import { deleteSmartSwitch, setSmartSwitch } from "../lib/ipc";
@@ -13,6 +13,44 @@ interface SmartSwitchPageProps {
   onNotify: (message: string) => void;
 }
 
+interface ManualAddAppFormProps {
+  onAdd: (exeName: string) => void;
+}
+
+const ManualAddAppForm = memo(function ManualAddAppForm({ onAdd }: ManualAddAppFormProps) {
+  const [manualExe, setManualExe] = useState("");
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = manualExe.trim();
+    if (!cleaned) {
+      return;
+    }
+    const normalized = cleaned.toLowerCase().endsWith(".exe") ? cleaned : `${cleaned}.exe`;
+    setManualExe("");
+    onAdd(normalized);
+  };
+
+  return (
+    <form className="inline-add-form" onSubmit={handleSubmit}>
+      <input
+        type="text"
+        className="fluent-input"
+        placeholder="Tên file (vd: notepad.exe)"
+        aria-label="Tên file ứng dụng muốn thêm"
+        value={manualExe}
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        onChange={(e) => setManualExe(e.target.value)}
+      />
+      <button type="submit" className="btn btn-sm" disabled={!manualExe.trim()}>
+        Thêm
+      </button>
+    </form>
+  );
+});
+
 export function SmartSwitchPage({
   config,
   onPatch,
@@ -20,7 +58,6 @@ export function SmartSwitchPage({
   onNotify
 }: SmartSwitchPageProps) {
   const [query, setQuery] = useState("");
-  const [manualExe, setManualExe] = useState("");
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   const appNames = useMemo(
@@ -36,13 +73,16 @@ export function SmartSwitchPage({
     return appNames.filter((name) => name.toLowerCase().includes(term));
   }, [appNames, query]);
 
-  const handleSetApp = async (exeName: string, language: number, codeTable: number, notice?: string) => {
-    const res = await setSmartSwitch(exeName, language, codeTable);
-    onSmartSwitchChange(res.smartSwitch);
-    if (notice) {
-      onNotify(notice);
-    }
-  };
+  const handleSetApp = useCallback(
+    async (exeName: string, language: number, codeTable: number, notice?: string) => {
+      const res = await setSmartSwitch(exeName, language, codeTable);
+      onSmartSwitchChange(res.smartSwitch);
+      if (notice) {
+        onNotify(notice);
+      }
+    },
+    [onSmartSwitchChange, onNotify]
+  );
 
   const handleDeleteApp = async (exeName: string) => {
     const res = await deleteSmartSwitch(exeName);
@@ -50,16 +90,12 @@ export function SmartSwitchPage({
     onNotify(`Đã xóa ${exeName}`);
   };
 
-  const handleManualSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const cleaned = manualExe.trim();
-    if (!cleaned) {
-      return;
-    }
-    const normalized = cleaned.toLowerCase().endsWith(".exe") ? cleaned : `${cleaned}.exe`;
-    setManualExe("");
-    void handleSetApp(normalized, 1, config.typing.codeTable, `Đã thêm ${normalized}`);
-  };
+  const handleManualAdd = useCallback(
+    (exeName: string) => {
+      void handleSetApp(exeName, 1, config.typing.codeTable, `Đã thêm ${exeName}`);
+    },
+    [handleSetApp, config.typing.codeTable]
+  );
 
   return (
     <div className="page-container">
@@ -114,22 +150,7 @@ export function SmartSwitchPage({
             />
           </search>
 
-          <form className="inline-add-form" onSubmit={handleManualSubmit}>
-            <input
-              type="text"
-              className="fluent-input"
-              placeholder="Tên file (vd: notepad.exe)"
-              aria-label="Tên file ứng dụng muốn thêm"
-              value={manualExe}
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(e) => setManualExe(e.target.value)}
-            />
-            <button type="submit" className="btn btn-sm" disabled={!manualExe.trim()}>
-              Thêm
-            </button>
-          </form>
+          <ManualAddAppForm onAdd={handleManualAdd} />
         </div>
 
         <div className="data-table-list">

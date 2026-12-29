@@ -11,13 +11,17 @@ import {
   Sun,
   Zap
 } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from "react";
-import type { CoreState, TabId } from "../types/athkey";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import type { TabId } from "../types/athkey";
 
 interface SidebarProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
-  state: CoreState | null;
+  language: number;
+  version: string;
+  isAdmin: boolean;
+  isPortable: boolean;
+  hasState: boolean;
   isConnected: boolean;
   isCollapsed: boolean;
   isNarrowViewport: boolean;
@@ -55,10 +59,21 @@ const BADGE_GLYPH_PATHS = {
   en: "M69 77H32V23H67.5V34.2H45.2V44.4H65.2V55.2H45.2V65.8H69V77Z"
 } as const;
 
-export function Sidebar({
+const SUPPORTS_ANCHOR_POSITION =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("anchor-name: --a") &&
+  CSS.supports("position-anchor: --a") &&
+  CSS.supports("top: anchor(center)");
+
+export const Sidebar = memo(function Sidebar({
   activeTab,
   onSelectTab,
-  state,
+  language,
+  version,
+  isAdmin,
+  isPortable,
+  hasState,
   isConnected,
   isCollapsed,
   isNarrowViewport,
@@ -69,7 +84,7 @@ export function Sidebar({
   onToggleTheme,
   onQuickToggleLanguage
 }: SidebarProps) {
-  const isVi = (state?.config.typing.language ?? 1) === 1;
+  const isVi = language === 1;
   const sidebarId = useId();
   const tooltipId = useId();
   const toggleBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -104,15 +119,8 @@ export function Sidebar({
   };
   const tooltipText = activeTooltipKey ? tooltipLabels[activeTooltipKey] : "";
 
-  const supportsAnchorPosition =
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("anchor-name: --a") &&
-    CSS.supports("position-anchor: --a") &&
-    CSS.supports("top: anchor(center)");
-
   const getAnchorClass = (key: TooltipKey) =>
-    supportsAnchorPosition && isTooltipVisible && activeTooltipKey === key
+    SUPPORTS_ANCHOR_POSITION && isTooltipVisible && activeTooltipKey === key
       ? "is-tooltip-anchor"
       : "";
 
@@ -168,7 +176,7 @@ export function Sidebar({
       }
       return;
     }
-    if (!supportsAnchorPosition && activeAnchorRef.current) {
+    if (!SUPPORTS_ANCHOR_POSITION && activeAnchorRef.current) {
       const rect = activeAnchorRef.current.getBoundingClientRect();
       if (tooltipPlacement === "bottom") {
         el.style.setProperty("--tip-top", `${rect.bottom + 8}px`);
@@ -186,7 +194,7 @@ export function Sidebar({
       } catch {
       }
     }
-  }, [activeTooltipKey, tooltipPlacement, supportsAnchorPosition]);
+  }, [activeTooltipKey, tooltipPlacement]);
 
   const requestShowTooltip = useCallback(
     (anchor: HTMLElement, key: TooltipKey, placement: TooltipPlacement, isImmediate: boolean) => {
@@ -245,6 +253,9 @@ export function Sidebar({
   }, [hideTooltipNow]);
 
   useEffect(() => {
+    if (!isOverlayOpen && !isTooltipVisible) {
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") {
         return;
@@ -260,7 +271,7 @@ export function Sidebar({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOverlayOpen, onCloseOverlay, hideTooltipNow]);
+  }, [isOverlayOpen, isTooltipVisible, onCloseOverlay, hideTooltipNow]);
 
   const buildTooltipHandlers = (
     key: TooltipKey,
@@ -315,7 +326,7 @@ export function Sidebar({
           type="button"
           className={`lang-badge-btn ${isVi ? "is-vi" : "is-en"} ${getAnchorClass("lang")}`}
           onClick={onQuickToggleLanguage}
-          disabled={!state}
+          disabled={!hasState}
           aria-label={langLabel}
           {...buildTooltipHandlers("lang", true, isCollapsed ? "right" : "bottom")}
         >
@@ -334,7 +345,7 @@ export function Sidebar({
         <div className="sidebar-brand-text" aria-hidden={isCollapsed}>
           <div className="sidebar-title">AthKey</div>
           <div className="sidebar-subtitle">
-            {state ? `v${state.version}` : "Đang tải..."}
+            {hasState ? `v${version}` : "Đang tải..."}
           </div>
         </div>
       </div>
@@ -378,9 +389,9 @@ export function Sidebar({
             </span>
             <span className="status-label">{statusLabel}</span>
           </div>
-          {(state?.isAdmin || state?.isPortable) && (
+          {(isAdmin || isPortable) && (
             <div className="chip-row">
-              {state?.isAdmin && (
+              {isAdmin && (
                 <span
                   className={`chip is-neutral sidebar-chip ${getAnchorClass("admin")}`}
                   {...buildTooltipHandlers("admin", isCollapsed, "right")}
@@ -389,7 +400,7 @@ export function Sidebar({
                   <span className="chip-label">Admin</span>
                 </span>
               )}
-              {state?.isPortable && (
+              {isPortable && (
                 <span
                   className={`chip sidebar-chip ${getAnchorClass("portable")}`}
                   {...buildTooltipHandlers("portable", isCollapsed, "right")}
@@ -403,7 +414,7 @@ export function Sidebar({
         </div>
 
         <label
-          className={`sidebar-theme-switch ${!state ? "is-disabled" : ""} ${getAnchorClass("theme")}`}
+          className={`sidebar-theme-switch ${!hasState ? "is-disabled" : ""} ${getAnchorClass("theme")}`}
           {...buildTooltipHandlers("theme", isCollapsed, "right")}
         >
           <span className="sidebar-theme-icon-slot" aria-hidden="true">
@@ -415,9 +426,8 @@ export function Sidebar({
             role="switch"
             className="fluent-switch sidebar-theme-checkbox"
             checked={isDarkUi}
-            disabled={!state}
+            disabled={!hasState}
             onChange={onToggleTheme}
-            {...({ switch: "" } as Record<string, string>)}
           />
         </label>
       </div>
@@ -426,7 +436,7 @@ export function Sidebar({
         ref={tooltipRef}
         id={tooltipId}
         className={`sidebar-tooltip ${isTooltipVisible ? "is-open" : ""} ${tooltipPlacement === "bottom" ? "is-bottom" : ""}`}
-        {...({ popover: "manual" } as Record<string, string>)}
+        popover="manual"
         role="tooltip"
         aria-hidden={!isTooltipVisible}
         onPointerEnter={cancelHideTooltip}
@@ -436,4 +446,4 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+});

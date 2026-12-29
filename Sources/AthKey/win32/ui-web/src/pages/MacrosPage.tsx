@@ -7,7 +7,16 @@ import {
   Upload,
   Zap
 } from "lucide-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type Ref
+} from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ToggleCard } from "../components/ToggleCard";
 import {
@@ -28,6 +37,137 @@ interface MacrosPageProps {
   onNotify: (message: string) => void;
 }
 
+interface MacroFormHandle {
+  startEdit: (entry: MacroEntry) => void;
+  clearIfEditing: (key: string) => void;
+}
+
+interface MacroFormProps {
+  ref?: Ref<MacroFormHandle>;
+  isVi: boolean;
+  onMacrosChange: (next: MacrosFile) => void;
+  onNotify: (message: string) => void;
+}
+
+const MacroForm = memo(function MacroForm({
+  ref,
+  isVi,
+  onMacrosChange,
+  onNotify
+}: MacroFormProps) {
+  const [macroKey, setMacroKey] = useState("");
+  const [macroValue, setMacroValue] = useState("");
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const editingKeyRef = useRef<string | null>(null);
+  editingKeyRef.current = editingKey;
+  const formRef = useRef<HTMLFormElement>(null);
+  const keyInputRef = useRef<HTMLInputElement>(null);
+
+  const resetForm = useCallback(() => {
+    setMacroKey("");
+    setMacroValue("");
+    setEditingKey(null);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      startEdit(entry: MacroEntry) {
+        setEditingKey(entry.key);
+        setMacroKey(entry.key);
+        setMacroValue(entry.value);
+        const shouldReduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        formRef.current?.scrollIntoView({
+          behavior: shouldReduceMotion ? "auto" : "smooth",
+          block: "nearest"
+        });
+        window.requestAnimationFrame(() => {
+          keyInputRef.current?.focus();
+        });
+      },
+      clearIfEditing(key: string) {
+        if (editingKeyRef.current === key) {
+          resetForm();
+        }
+      }
+    }),
+    [resetForm]
+  );
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const key = macroKey.trim();
+    if (!key || !macroValue) {
+      onNotify("Vui lòng nhập đầy đủ từ viết tắt và nội dung thay thế");
+      return;
+    }
+    const res = await upsertMacro(key, macroValue, editingKey ?? undefined);
+    onMacrosChange(res.macros);
+    onNotify(editingKey ? `Đã cập nhật "${key}"` : `Đã thêm "${key}"`);
+    resetForm();
+  };
+
+  return (
+    <section className="section-block">
+      <h2 className="section-title">{editingKey ? `Sửa "${editingKey}"` : "Thêm mới"}</h2>
+      <form ref={formRef} className="macro-form" onSubmit={(e) => void handleSubmit(e)}>
+        <div className="macro-form-grid">
+          <div className="form-field">
+            <label htmlFor="macro-key-input">Từ tắt</label>
+            <input
+              ref={keyInputRef}
+              id="macro-key-input"
+              type="text"
+              className="fluent-input"
+              placeholder={isVi ? "vd: ko, dc" : "vd: btw, sig"}
+              value={macroKey}
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => setMacroKey(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor="macro-val-input">Nội dung</label>
+            <textarea
+              id="macro-val-input"
+              rows={1}
+              className="fluent-textarea"
+              aria-describedby="macro-val-hint"
+              placeholder="Nội dung thay thế..."
+              value={macroValue}
+              onChange={(e) => setMacroValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.ctrlKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void handleSubmit(e);
+                }
+              }}
+              required
+            />
+          </div>
+        </div>
+        <div className="macro-form-footer">
+          <span id="macro-val-hint" className="form-hint">
+            Ctrl + Enter để lưu nhanh.
+          </span>
+          <div className="macro-form-actions">
+            {editingKey && (
+              <button type="button" className="btn btn-sm" onClick={resetForm}>
+                Hủy
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary btn-sm">
+              {editingKey ? "Lưu" : "Thêm"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+  );
+});
+
 export function MacrosPage({
   config,
   macros,
@@ -36,12 +176,8 @@ export function MacrosPage({
   onNotify
 }: MacrosPageProps) {
   const [query, setQuery] = useState("");
-  const [macroKey, setMacroKey] = useState("");
-  const [macroValue, setMacroValue] = useState("");
-  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [pendingImportPath, setPendingImportPath] = useState<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const keyInputRef = useRef<HTMLInputElement>(null);
+  const macroFormRef = useRef<MacroFormHandle>(null);
   const isVi = config.typing.language === 1;
 
   const filteredItems = useMemo(() => {
@@ -57,45 +193,14 @@ export function MacrosPage({
     );
   }, [macros.items, query]);
 
-  const resetForm = () => {
-    setMacroKey("");
-    setMacroValue("");
-    setEditingKey(null);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const key = macroKey.trim();
-    if (!key || !macroValue) {
-      onNotify("Vui lòng nhập đầy đủ từ viết tắt và nội dung thay thế");
-      return;
-    }
-    const res = await upsertMacro(key, macroValue, editingKey ?? undefined);
-    onMacrosChange(res.macros);
-    onNotify(editingKey ? `Đã cập nhật "${key}"` : `Đã thêm "${key}"`);
-    resetForm();
-  };
-
   const handleEdit = (entry: MacroEntry) => {
-    setEditingKey(entry.key);
-    setMacroKey(entry.key);
-    setMacroValue(entry.value);
-    const shouldReduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    formRef.current?.scrollIntoView({
-      behavior: shouldReduceMotion ? "auto" : "smooth",
-      block: "nearest"
-    });
-    window.requestAnimationFrame(() => {
-      keyInputRef.current?.focus();
-    });
+    macroFormRef.current?.startEdit(entry);
   };
 
   const handleDelete = async (key: string) => {
     const res = await deleteMacro(key);
     onMacrosChange(res.macros);
-    if (editingKey === key) {
-      resetForm();
-    }
+    macroFormRef.current?.clearIfEditing(key);
     onNotify(`Đã xóa "${key}"`);
   };
 
@@ -168,63 +273,12 @@ export function MacrosPage({
         </div>
       </section>
 
-      <section className="section-block">
-        <h2 className="section-title">{editingKey ? `Sửa "${editingKey}"` : "Thêm mới"}</h2>
-        <form ref={formRef} className="macro-form" onSubmit={(e) => void handleSubmit(e)}>
-          <div className="macro-form-grid">
-            <div className="form-field">
-              <label htmlFor="macro-key-input">Từ tắt</label>
-              <input
-                ref={keyInputRef}
-                id="macro-key-input"
-                type="text"
-                className="fluent-input"
-                placeholder={isVi ? "vd: ko, dc" : "vd: btw, sig"}
-                value={macroKey}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                onChange={(e) => setMacroKey(e.target.value)}
-                required
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor="macro-val-input">Nội dung</label>
-              <textarea
-                id="macro-val-input"
-                rows={1}
-                className="fluent-textarea"
-                aria-describedby="macro-val-hint"
-                placeholder="Nội dung thay thế..."
-                value={macroValue}
-                onChange={(e) => setMacroValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && e.ctrlKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleSubmit(e);
-                  }
-                }}
-                required
-              />
-            </div>
-          </div>
-          <div className="macro-form-footer">
-            <span id="macro-val-hint" className="form-hint">
-              Ctrl + Enter để lưu nhanh.
-            </span>
-            <div className="macro-form-actions">
-              {editingKey && (
-                <button type="button" className="btn btn-sm" onClick={resetForm}>
-                  Hủy
-                </button>
-              )}
-              <button type="submit" className="btn btn-primary btn-sm">
-                {editingKey ? "Lưu" : "Thêm"}
-              </button>
-            </div>
-          </div>
-        </form>
-      </section>
+      <MacroForm
+        ref={macroFormRef}
+        isVi={isVi}
+        onMacrosChange={onMacrosChange}
+        onNotify={onNotify}
+      />
 
       <section className="section-block">
         <div className="section-header-row">

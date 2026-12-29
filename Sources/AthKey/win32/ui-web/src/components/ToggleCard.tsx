@@ -97,7 +97,6 @@ export function ToggleCard({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         onChange={(e) => onChange(e.target.checked)}
-        {...({ switch: "" } as Record<string, string>)}
       />
     </SettingCard>
   );

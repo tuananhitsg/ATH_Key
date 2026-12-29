@@ -20,7 +20,7 @@ import { HotkeyRecorder } from "../components/HotkeyRecorder";
 import { SettingCard, ToggleCard } from "../components/ToggleCard";
 import { clearBeepSound, pickOpenFile, previewSound, setBeepSound } from "../lib/ipc";
 import { CODE_TABLES, DEFAULT_SWITCH_HOTKEY, INPUT_TYPES } from "../lib/keycodes";
-import { BADGE_POSITIONS } from "./SystemPage";
+import { BADGE_POSITIONS } from "../lib/badge";
 import type { AppConfig, BeepTarget, DeepPartial, TabId } from "../types/athkey";
 
 interface GeneralPageProps {
@@ -47,8 +47,14 @@ export function GeneralPage({
   onNavigate
 }: GeneralPageProps) {
   const { typing, hotkeys } = config;
-  const [volumeDraft, setVolumeDraft] = useState(hotkeys.beepVolume);
+  const [pendingVolume, setPendingVolume] = useState<number | null>(null);
+  const pendingVolumeRef = useRef<number | null>(null);
   const volumeTimerRef = useRef<number | null>(null);
+  const volumeSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const onPatchRef = useRef(onPatch);
+  onPatchRef.current = onPatch;
+  const displayedVolume = pendingVolume ?? hotkeys.beepVolume;
   const badgePositionLabel =
     BADGE_POSITIONS.find((opt) => opt.value === config.ui.floatingBadge.position)?.label ??
     "Dưới phải";
@@ -57,25 +63,41 @@ export function GeneralPage({
     : "Đang tắt";
 
   useEffect(() => {
-    setVolumeDraft(hotkeys.beepVolume);
-  }, [hotkeys.beepVolume]);
-
-  useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (volumeTimerRef.current !== null) {
         window.clearTimeout(volumeTimerRef.current);
+        volumeTimerRef.current = null;
+      }
+      const trailingVolume = pendingVolumeRef.current;
+      pendingVolumeRef.current = null;
+      if (trailingVolume !== null) {
+        void onPatchRef.current({ hotkeys: { beepVolume: trailingVolume } });
       }
     };
   }, []);
 
   const handleVolumeChange = (nextVolume: number) => {
-    setVolumeDraft(nextVolume);
+    volumeSeqRef.current += 1;
+    const sentSeq = volumeSeqRef.current;
+    pendingVolumeRef.current = nextVolume;
+    setPendingVolume(nextVolume);
     if (volumeTimerRef.current !== null) {
       window.clearTimeout(volumeTimerRef.current);
     }
     volumeTimerRef.current = window.setTimeout(() => {
       volumeTimerRef.current = null;
-      void onPatch({ hotkeys: { beepVolume: nextVolume } });
+      const queuedVolume = pendingVolumeRef.current;
+      pendingVolumeRef.current = null;
+      if (queuedVolume === null) {
+        return;
+      }
+      void onPatchRef.current({ hotkeys: { beepVolume: queuedVolume } }).finally(() => {
+        if (isMountedRef.current && volumeSeqRef.current === sentSeq) {
+          setPendingVolume(null);
+        }
+      });
     }, 140);
   };
 
@@ -190,13 +212,13 @@ export function GeneralPage({
                 min={0}
                 max={100}
                 step={5}
-                value={volumeDraft}
+                value={displayedVolume}
                 aria-label="Âm lượng âm báo"
-                aria-valuetext={`${volumeDraft}%`}
+                aria-valuetext={`${displayedVolume}%`}
                 disabled={!hotkeys.switchLanguage.beep}
                 onChange={(e) => handleVolumeChange(Number(e.target.value))}
               />
-              <span className="range-value">{volumeDraft}%</span>
+              <span className="range-value">{displayedVolume}%</span>
             </div>
           </SettingCard>
 

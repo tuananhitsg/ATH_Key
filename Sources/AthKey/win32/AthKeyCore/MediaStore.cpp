@@ -239,32 +239,24 @@ void MediaStore::playSoundFile(const std::string& fileName, int volumePercent) {
     if (clampedVolume == 0) {
         return;
     }
-    if (!isSafeMediaFileName(fileName) || mediaDir.empty()) {
-        MessageBeep(MB_OK);
-        return;
-    }
 
-    std::wstring soundPath = mediaDir + L"\\" + utf8ToWideString(fileName);
-    if (!fileExists(soundPath)) {
-        MessageBeep(MB_OK);
-        return;
-    }
-
-    std::wstring ext = getLowerExtension(soundPath);
-    if (ext == L".mp3") {
-        std::lock_guard<std::mutex> lock(audioMutex);
-        if (isStopping) {
-            return;
+    std::wstring candidatePath;
+    if (isSafeMediaFileName(fileName) && !mediaDir.empty()) {
+        std::wstring fullPath = mediaDir + L"\\" + utf8ToWideString(fileName);
+        if (getLowerExtension(fullPath) == L".mp3") {
+            candidatePath = std::move(fullPath);
         }
-        ensureAudioWorkerLocked();
-        pendingMp3Path = soundPath;
-        pendingMp3Volume = clampedVolume;
-        hasPendingMp3 = true;
-        audioCv.notify_one();
-        return;
     }
 
-    MessageBeep(MB_OK);
+    std::lock_guard<std::mutex> lock(audioMutex);
+    if (isStopping) {
+        return;
+    }
+    ensureAudioWorkerLocked();
+    pendingMp3Path = std::move(candidatePath);
+    pendingMp3Volume = clampedVolume;
+    hasPendingSound = true;
+    audioCv.notify_one();
 }
 
 bool MediaStore::saveBackgroundImage(const std::wstring& srcPath, std::string& outFileName, std::string& outError) {
@@ -295,7 +287,7 @@ void MediaStore::closeMciSync() {
         return;
     }
     shouldCloseMci = true;
-    hasPendingMp3 = false;
+    hasPendingSound = false;
     pendingMp3Path.clear();
     audioCv.notify_one();
     closeCv.wait(lock, [this]() {
@@ -310,7 +302,7 @@ void MediaStore::runAudioWorker() {
         {
             std::unique_lock<std::mutex> lock(audioMutex);
             audioCv.wait(lock, [this]() {
-                return isStopping || shouldCloseMci || hasPendingMp3;
+                return isStopping || shouldCloseMci || hasPendingSound;
             });
             if (shouldCloseMci) {
                 lock.unlock();
@@ -326,7 +318,12 @@ void MediaStore::runAudioWorker() {
             nextPath = std::move(pendingMp3Path);
             nextVolume = pendingMp3Volume;
             pendingMp3Path.clear();
-            hasPendingMp3 = false;
+            hasPendingSound = false;
+        }
+
+        if (nextPath.empty() || !fileExists(nextPath)) {
+            MessageBeep(MB_OK);
+            continue;
         }
 
         closeMciAlias();
@@ -354,7 +351,7 @@ void MediaStore::shutdown() {
             return;
         }
         isStopping = true;
-        hasPendingMp3 = false;
+        hasPendingSound = false;
         pendingMp3Path.clear();
         audioCv.notify_all();
         workerToJoin = std::move(audioWorker);

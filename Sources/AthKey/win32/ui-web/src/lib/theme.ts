@@ -25,6 +25,8 @@ export const ACCENT_PALETTES: readonly AccentPaletteOption[] = [
 ];
 
 const VALID_ACCENTS = new Set<string>(ACCENT_PALETTES.map((p) => p.value));
+let lastAppliedTheme: ThemeMode | null = null;
+let lastAppliedAccent: AccentColor | null = null;
 
 export function resolveAccentColor(accent: string | undefined): AccentColor {
   if (accent && VALID_ACCENTS.has(accent)) {
@@ -35,6 +37,10 @@ export function resolveAccentColor(accent: string | undefined): AccentColor {
 
 export function applyAccentColor(accent: string | undefined): void {
   const resolved = resolveAccentColor(accent);
+  if (lastAppliedAccent === resolved) {
+    return;
+  }
+  lastAppliedAccent = resolved;
   document.documentElement.dataset.accent = resolved;
   try {
     window.localStorage.setItem(ACCENT_STORAGE_KEY, resolved);
@@ -42,7 +48,11 @@ export function applyAccentColor(accent: string | undefined): void {
   }
 }
 
-export function applyThemeMode(mode: ThemeMode): void {
+export function applyThemeMode(mode: ThemeMode, shouldNotifyHost = true): void {
+  if (lastAppliedTheme === mode) {
+    return;
+  }
+  lastAppliedTheme = mode;
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (meta) {
     meta.content = mode === "system" ? "light dark" : mode;
@@ -55,7 +65,9 @@ export function applyThemeMode(mode: ThemeMode): void {
     }
   } catch {
   }
-  notifyThemeChanged(mode);
+  if (shouldNotifyHost) {
+    notifyThemeChanged(mode);
+  }
 }
 
 export function getSystemIsDark(): boolean {

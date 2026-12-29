@@ -379,44 +379,45 @@ bool OpenKeyHelper::quickConvert() {
 }
 
 DWORD OpenKeyHelper::getVersionNumber() {
-	// get the filename of the executable containing the version resource
-	TCHAR szFilename[MAX_PATH + 1] = { 0 };
-	if (GetModuleFileName(NULL, szFilename, MAX_PATH) == 0) {
-		return 0;
-	}
+	static const DWORD cachedVersion = []() -> DWORD {
+		TCHAR szFilename[MAX_PATH + 1] = { 0 };
+		if (GetModuleFileName(NULL, szFilename, MAX_PATH) == 0) {
+			return 0;
+		}
 
-	// allocate a block of memory for the version info
-	DWORD dummy;
-	UINT dwSize = GetFileVersionInfoSize(szFilename, &dummy);
-	if (dwSize == 0) {
-		return 0;
-	}
-	std::vector<BYTE> data(dwSize);
+		DWORD dummy = 0;
+		UINT dwSize = GetFileVersionInfoSize(szFilename, &dummy);
+		if (dwSize == 0) {
+			return 0;
+		}
+		std::vector<BYTE> versionBuf(dwSize);
 
-	// load the version info
-	if (!GetFileVersionInfo(szFilename, NULL, dwSize, &data[0])) {
-		return 0;
-	}
+		if (!GetFileVersionInfo(szFilename, NULL, dwSize, versionBuf.data())) {
+			return 0;
+		}
 
-	LPBYTE lpBuffer = NULL;
-
-	if (VerQueryValue(&data[0], _T("\\"), (VOID FAR * FAR*) & lpBuffer, &dwSize)) {
-		if (dwSize) {
-			VS_FIXEDFILEINFO* verInfo = (VS_FIXEDFILEINFO*)lpBuffer;
-			if (verInfo->dwSignature == 0xfeef04bd) {
-				return ((verInfo->dwFileVersionMS >> 16) & 0xffff) |
-					(((verInfo->dwFileVersionMS >> 0) & 0xffff) << 8) |
-					(((verInfo->dwFileVersionLS >> 16) & 0xffff) << 16);
+		LPBYTE lpBuffer = NULL;
+		if (VerQueryValue(versionBuf.data(), _T("\\"), reinterpret_cast<VOID**>(&lpBuffer), &dwSize)) {
+			if (dwSize) {
+				VS_FIXEDFILEINFO* ver = reinterpret_cast<VS_FIXEDFILEINFO*>(lpBuffer);
+				if (ver->dwSignature == 0xfeef04bd) {
+					return ((ver->dwFileVersionMS >> 16) & 0xffff) |
+						(((ver->dwFileVersionMS >> 0) & 0xffff) << 8) |
+						(((ver->dwFileVersionLS >> 16) & 0xffff) << 16);
+				}
 			}
 		}
-	}
-
-	return 0;
+		return 0;
+	}();
+	return cachedVersion;
 }
 
 wstring OpenKeyHelper::getVersionString() {
-	TCHAR versionBuffer[MAX_PATH];
-	DWORD ver = getVersionNumber();
-	wsprintfW(versionBuffer, _T("%d.%d.%d"), ver & 0xFF, (ver>>8) & 0xFF, (ver >> 16) & 0xFF);
-	return wstring(versionBuffer);
+	static const wstring cachedVersionText = []() -> wstring {
+		TCHAR versionBuffer[64] = { 0 };
+		DWORD ver = getVersionNumber();
+		wsprintfW(versionBuffer, _T("%d.%d.%d"), ver & 0xFF, (ver >> 8) & 0xFF, (ver >> 16) & 0xFF);
+		return wstring(versionBuffer);
+	}();
+	return cachedVersionText;
 }

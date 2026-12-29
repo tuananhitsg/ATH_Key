@@ -3,6 +3,26 @@
 Tất cả các thay đổi đáng chú ý của **AthKey** được ghi nhận tại tệp này.
 Định dạng theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/) và đánh số phiên bản theo [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-29
+
+### Cải tiến
+- **Thay thế global mouse hook `WH_MOUSE_LL` bằng Raw Input:** Chuyển cơ chế bắt sự kiện nhấn/nhả chuột trong `OpenKey.cpp` sang cửa sổ ẩn (`HWND_MESSAGE`) đăng ký Raw Input (`RIDEV_INPUTSINK`), loại bỏ overhead gọi hook trên mọi chuyển động chuột trong hệ thống.
+- **Ghi cấu hình bất đồng bộ trên luồng nền (`ConfigStore`):** Đưa toàn bộ thao tác lưu `config.json` sang luồng ghi nền dùng hàng đợi snapshot theo generation (giữ ghi nguyên tử `atomicWriteFile`) và xả đồng bộ (`flush` / `shutdown`) khi thoát ứng dụng hoặc nhận `WM_QUERYENDSESSION` / `WM_ENDSESSION`, loại bỏ tình trạng chặn luồng chính.
+- **Khởi chạy `AthKeyUI.exe` và phát âm báo không chặn luồng chính:** Chuyển `ProcessLauncher::openUI` sang luồng nền (bỏ `LOGON_WITH_PROFILE` khi hạ quyền Medium Integrity, cấp `AllowSetForegroundWindow` và chống mở trùng bằng cờ nguyên tử), đồng thời chuyển cả fallback `MessageBeep` và kiểm tra tệp `.mp3` trong `MediaStore` sang luồng audio worker.
+- **Thiết kế lại đồng bộ logo ứng dụng và huy hiệu `V` / `E`:** Cập nhật `icon.ico`, `StatusViet.ico`, `StatusEng.ico`, hợp nhất logic vẽ bằng `paintSquircleBadge` trong `BadgeIconRenderer.h` cho khay hệ thống, `FloatingBadge` và sidebar Web UI với nền gradient phẳng 135°, đường dẫn glyph vector đồng nhất và bảng màu `slate` (Trung tính) nền sáng chữ tối.
+- **Tối ưu hiệu năng hiển thị và tương tác cho giao diện `ui-web`:**
+  - Tách biệt state vào `ToastBanner`, `MacroForm`, `ManualAddAppForm` và bọc `Sidebar` bằng `React.memo` với props nguyên thủy để tránh re-render toàn ứng dụng; gộp thao tác kéo vị trí ảnh nền trong `BackgroundSettingsPanel` theo `requestAnimationFrame` kèm cache `DOMRect`.
+  - Áp dụng `contain: layout style`, `content-visibility: auto` cho danh sách mục dữ liệu, tự tắt `backdrop-filter` khi độ mờ thẻ đạt `100%` (`data-card-opaque`), rút gọn CSS `filter` ảnh nền và chuyển bóng đổ sidebar overlay sang `::after` với `opacity`.
+  - Bỏ qua cập nhật/thông báo trùng cho `initial_state`, cache trạng thái theme/accent trong `theme.ts`, cache phiên bản ứng dụng trong `OpenKeyHelper`, loại bỏ `reloadLanguageIcons` thừa lúc khởi động `AthKeyUI` và nâng build target Vite lên `es2022`.
+
+### Sửa lỗi
+- **Phân biệt nhấp đơn và nhấp đúp trên biểu tượng khay hệ thống:** Dùng bộ hẹn giờ tối đa `220 ms` (theo `GetDoubleClickTime`) trong `SystemTrayHelper` để nhấp đúp mở cài đặt không còn vô tình chuyển đổi trạng thái `V` / `E`, đồng thời hủy thao tác nhấp đơn đang chờ khi mở menu chuột phải.
+- **Độ tin cậy của cầu nối IPC và các hộp thoại trong `ui-web`:** Kiểm tra cấu trúc và lọc danh sách sự kiện hợp lệ (`parseHostMessage`, `VALID_IPC_EVENTS`) trong `ipc.ts`; chống race condition khi tải danh sách tiến trình trong `ProcessPickerModal`; giữ lại giá trị âm lượng âm báo chưa kịp lưu khi chuyển trang trong `GeneralPage`; chỉ đăng ký lắng nghe sự kiện khi dialog, tooltip hoặc chế độ ghi phím tắt đang mở.
+
+### Thay đổi
+- **Đổi tên miền ảo WebView2 sang `.example`:** Chuyển virtual host từ `athkey.local` và `athkey-media.local` sang `athkey.example` và `athkey-media.example` trong `WebViewHost.cpp` và `ipc.ts` nhằm tránh trễ phân giải mDNS `.local` trên Windows.
+- **Tái cấu trúc mã nguồn frontend & dọn dẹp kho lưu trữ:** Loại bỏ mã thừa trong `ui-web`, tách hằng số dùng chung sang `lib/badge.ts`, sử dụng trực tiếp thuộc tính HTML chuẩn `popover="manual"` / `closedby="any"`, và đưa `TEST_PLAN.md` vào `.gitignore` (gỡ theo dõi khỏi Git).
+
 ## [1.0.1] - 2026-12-26
 
 ### Cải tiến

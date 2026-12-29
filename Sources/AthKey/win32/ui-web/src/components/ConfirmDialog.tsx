@@ -28,6 +28,12 @@ export function ConfirmDialog({
   onCancel
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const onConfirmRef = useRef(onConfirm);
+  const onSecondaryRef = useRef(onSecondary);
+  const onCancelRef = useRef(onCancel);
+  onConfirmRef.current = onConfirm;
+  onSecondaryRef.current = onSecondary;
+  onCancelRef.current = onCancel;
   const titleId = useId();
   const descId = useId();
 
@@ -46,6 +52,9 @@ export function ConfirmDialog({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
     const dialog = dialogRef.current;
     if (!dialog) {
       return;
@@ -54,16 +63,16 @@ export function ConfirmDialog({
       const value = dialog.returnValue;
       dialog.returnValue = "";
       if (value === "confirm") {
-        onConfirm();
-      } else if (value === "secondary" && onSecondary) {
-        onSecondary();
+        onConfirmRef.current();
+      } else if (value === "secondary" && onSecondaryRef.current) {
+        onSecondaryRef.current();
       } else {
-        onCancel();
+        onCancelRef.current();
       }
     };
     dialog.addEventListener("close", handleClose);
     return () => dialog.removeEventListener("close", handleClose);
-  }, [onConfirm, onSecondary, onCancel]);
+  }, [isOpen]);
 
   return (
     <dialog

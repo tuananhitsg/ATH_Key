@@ -218,7 +218,29 @@ void sanitizeUiConfig(openkey::UiConfig& ui) {
     ui.floatingBadge.durationMs = (std::max)(160, (std::min)(1500, ui.floatingBadge.durationMs));
 }
 
-VOID CALLBACK smartSwitchSaveTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
+}
+
+ConfigStore& ConfigStore::getInstance() {
+    static ConfigStore instance;
+    return instance;
+}
+
+ConfigStore::~ConfigStore() {
+    std::thread workerToJoin;
+    {
+        std::lock_guard<std::mutex> lock(writerMutex);
+        if (writerThread.joinable()) {
+            isWriterStopping = true;
+            writerWakeCv.notify_all();
+            workerToJoin = std::move(writerThread);
+        }
+    }
+    if (workerToJoin.joinable()) {
+        workerToJoin.join();
+    }
+}
+
+VOID CALLBACK ConfigStore::onDeferredSaveTimer(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
     UNREFERENCED_PARAMETER(hwnd);
     UNREFERENCED_PARAMETER(uMsg);
     UNREFERENCED_PARAMETER(dwTime);
@@ -227,15 +249,8 @@ VOID CALLBACK smartSwitchSaveTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, D
         activeTimerId = 0;
     }
     if (activeStoreForTimer != nullptr) {
-        activeStoreForTimer->flushPendingSaves();
+        activeStoreForTimer->commitDeferredSaveAsync();
     }
-}
-
-}
-
-ConfigStore& ConfigStore::getInstance() {
-    static ConfigStore instance;
-    return instance;
 }
 
 void ConfigStore::resolvePaths() {
@@ -416,8 +431,8 @@ bool ConfigStore::migrateFromLegacyRegistry() {
 
     config = std::move(nextConfig);
     macros = std::move(nextMacros);
-    saveConfigNow();
-    saveMacrosNow();
+    shouldSaveLoadedConfig = true;
+    shouldSaveLoadedMacros = true;
     return true;
 }
 
@@ -454,7 +469,7 @@ bool ConfigStore::loadOnly() {
                     }
                 }
                 if (shouldResave) {
-                    saveConfigNow();
+                    shouldSaveLoadedConfig = true;
                 }
                 isConfigLoaded = true;
             } catch (const nlohmann::json::exception&) {
@@ -468,7 +483,7 @@ bool ConfigStore::loadOnly() {
 
     if (!isConfigLoaded) {
         config = openkey::AppConfig{};
-        saveConfigNow();
+        shouldSaveLoadedConfig = true;
     }
 
     if (!didMigrate) {
@@ -485,7 +500,7 @@ bool ConfigStore::loadOnly() {
             }
         } else {
             macros = openkey::MacrosFile{};
-            saveMacrosNow();
+            shouldSaveLoadedMacros = true;
         }
     }
 
@@ -503,6 +518,12 @@ bool ConfigStore::peekRunAsAdmin() {
 bool ConfigStore::loadAndApply() {
     if (!hasLoaded) {
         loadOnly();
+    }
+    if (shouldSaveLoadedConfig) {
+        enqueueCurrentConfigSnapshot();
+    }
+    if (shouldSaveLoadedMacros) {
+        saveMacrosNow();
     }
     applyToGlobals();
     applyMacrosToEngine();
@@ -674,14 +695,84 @@ bool ConfigStore::isPortableMode() const {
     return isPortable;
 }
 
-bool ConfigStore::saveConfigNow() {
+void ConfigStore::commitDeferredSaveAsync() {
+    if (smartSwitchTimerId != 0) {
+        KillTimer(nullptr, smartSwitchTimerId);
+        smartSwitchTimerId = 0;
+        activeTimerId = 0;
+    }
+    if (hasPendingSmartSwitchSave) {
+        hasPendingSmartSwitchSave = false;
+        captureFromGlobals();
+        enqueueCurrentConfigSnapshot();
+    }
+}
+
+void ConfigStore::enqueueCurrentConfigSnapshot() {
     resolvePaths();
+    shouldSaveLoadedConfig = false;
     nlohmann::json serialized = config;
-    return atomicWriteFile(configPath, serialized.dump(2) + "\n");
+    enqueueConfigSnapshot(configPath, serialized.dump(2) + "\n");
+}
+
+void ConfigStore::enqueueConfigSnapshot(std::wstring targetPath, std::string snapshot) {
+    {
+        std::lock_guard<std::mutex> lock(writerMutex);
+        if (!isWriterStopping) {
+            if (!writerThread.joinable()) {
+                writerThread = std::thread(&ConfigStore::runWriterLoop, this);
+            }
+            pendingWritePath = std::move(targetPath);
+            pendingSnapshot = std::move(snapshot);
+            ++queuedGeneration;
+            writerWakeCv.notify_one();
+            return;
+        }
+    }
+    atomicWriteFile(targetPath, snapshot);
+}
+
+void ConfigStore::runWriterLoop() {
+    while (true) {
+        uint64_t targetGen = 0;
+        std::wstring targetPath;
+        std::string snapshot;
+        {
+            std::unique_lock<std::mutex> lock(writerMutex);
+            writerWakeCv.wait(lock, [this]() {
+                return isWriterStopping || completedGeneration < queuedGeneration;
+            });
+            if (completedGeneration >= queuedGeneration && isWriterStopping) {
+                break;
+            }
+            targetGen = queuedGeneration;
+            targetPath = pendingWritePath;
+            snapshot = std::move(pendingSnapshot);
+            pendingSnapshot.clear();
+        }
+
+        atomicWriteFile(targetPath, snapshot);
+
+        {
+            std::lock_guard<std::mutex> lock(writerMutex);
+            completedGeneration = targetGen;
+            writerDoneCv.notify_all();
+            if (isWriterStopping && completedGeneration >= queuedGeneration) {
+                break;
+            }
+        }
+    }
+}
+
+bool ConfigStore::saveConfigNow() {
+    enqueueCurrentConfigSnapshot();
+    flush();
+    return true;
 }
 
 bool ConfigStore::saveMacrosNow() {
     resolvePaths();
+    shouldSaveLoadedMacros = false;
     macros.schemaVersion = openkey::kMacrosSchemaVersion;
     nlohmann::json serialized = macros;
     return atomicWriteFile(macrosPath, serialized.dump(2) + "\n");
@@ -694,7 +785,7 @@ void ConfigStore::scheduleDeferredSave() {
     if (smartSwitchTimerId != 0) {
         KillTimer(nullptr, smartSwitchTimerId);
     }
-    smartSwitchTimerId = SetTimer(nullptr, 0, kSmartSwitchDebounceMs, smartSwitchSaveTimerProc);
+    smartSwitchTimerId = SetTimer(nullptr, 0, kSmartSwitchDebounceMs, &ConfigStore::onDeferredSaveTimer);
     activeTimerId = smartSwitchTimerId;
 }
 
@@ -702,16 +793,34 @@ void ConfigStore::scheduleSaveSmartSwitch() {
     scheduleDeferredSave();
 }
 
-void ConfigStore::flushPendingSaves() {
-    if (smartSwitchTimerId != 0) {
-        KillTimer(nullptr, smartSwitchTimerId);
-        smartSwitchTimerId = 0;
-        activeTimerId = 0;
+void ConfigStore::flush() {
+    commitDeferredSaveAsync();
+    std::unique_lock<std::mutex> lock(writerMutex);
+    uint64_t waitGen = queuedGeneration;
+    if (writerThread.joinable() && completedGeneration < waitGen) {
+        writerDoneCv.wait(lock, [this, waitGen]() {
+            return completedGeneration >= waitGen;
+        });
     }
-    if (hasPendingSmartSwitchSave) {
-        hasPendingSmartSwitchSave = false;
-        captureFromGlobals();
-        saveConfigNow();
+}
+
+void ConfigStore::flushPendingSaves() {
+    flush();
+}
+
+void ConfigStore::shutdown() {
+    flush();
+    std::thread workerToJoin;
+    {
+        std::lock_guard<std::mutex> lock(writerMutex);
+        if (writerThread.joinable()) {
+            isWriterStopping = true;
+            writerWakeCv.notify_all();
+            workerToJoin = std::move(writerThread);
+        }
+    }
+    if (workerToJoin.joinable()) {
+        workerToJoin.join();
     }
 }
 
@@ -723,7 +832,7 @@ void ConfigStore::syncFromGlobalsAndSave() {
     }
     hasPendingSmartSwitchSave = false;
     captureFromGlobals();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
 }
 
 void ConfigStore::syncMacrosFromEngineAndSave() {
@@ -751,7 +860,7 @@ void ConfigStore::applyConfigAndSave(const openkey::AppConfig& nextConfig) {
     sanitizeUiConfig(config.ui);
     sanitizeHotkeysConfig(config.hotkeys);
     applyToGlobals();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
 }
 
 bool ConfigStore::patchConfig(const nlohmann::json& patch) {
@@ -774,7 +883,7 @@ void ConfigStore::resetDefaultsAndSave() {
     MediaStore::getInstance().clearAllMedia();
     config = openkey::AppConfig{};
     applyToGlobals();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
 }
 
 bool ConfigStore::setBeepSoundFromFile(const std::wstring& srcPath, bool isVietnamese, std::string& outError) {
@@ -789,7 +898,7 @@ bool ConfigStore::setBeepSoundFromFile(const std::wstring& srcPath, bool isVietn
         config.hotkeys.customBeepEngFile = savedName;
     }
     config.hotkeys.customBeepFile.clear();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
     return true;
 }
 
@@ -802,7 +911,7 @@ void ConfigStore::clearBeepSound(bool isVietnamese) {
         config.hotkeys.customBeepEngFile.clear();
     }
     config.hotkeys.customBeepFile.clear();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
 }
 
 void ConfigStore::playSwitchSound(bool isVietnamese) const {
@@ -819,7 +928,7 @@ bool ConfigStore::setBackgroundImageFromFile(const std::wstring& srcPath, std::s
         return false;
     }
     config.ui.backgroundImage = savedName;
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
     return true;
 }
 
@@ -827,5 +936,5 @@ void ConfigStore::clearBackgroundImage() {
     resolvePaths();
     MediaStore::getInstance().clearBackgroundImage();
     config.ui.backgroundImage.clear();
-    saveConfigNow();
+    enqueueCurrentConfigSnapshot();
 }

@@ -2,7 +2,10 @@
 
 #include "../shared/IpcProtocol.h"
 
+#include <atomic>
+#include <mutex>
 #include <shlobj.h>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -38,7 +41,12 @@ bool enablePrivilege(const wchar_t* privilegeName) {
     return ok && err != ERROR_NOT_ALL_ASSIGNED;
 }
 
-bool spawnMediumIntegrity(const std::wstring& exePath, const std::wstring& cmdLine, const std::wstring& workDir) {
+bool spawnMediumIntegrity(
+    const std::wstring& exePath,
+    const std::wstring& cmdLine,
+    const std::wstring& workDir,
+    DWORD* outPid = nullptr
+) {
     enablePrivilege(SE_INCREASE_QUOTA_NAME);
 
     HWND shellWnd = GetShellWindow();
@@ -80,7 +88,7 @@ bool spawnMediumIntegrity(const std::wstring& exePath, const std::wstring& cmdLi
     PROCESS_INFORMATION pi{};
     BOOL created = CreateProcessWithTokenW(
         primaryToken,
-        LOGON_WITH_PROFILE,
+        0,
         exePath.c_str(),
         mutableCmd.data(),
         0,
@@ -94,12 +102,20 @@ bool spawnMediumIntegrity(const std::wstring& exePath, const std::wstring& cmdLi
     if (!created) {
         return false;
     }
+    if (outPid != nullptr) {
+        *outPid = pi.dwProcessId;
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;
 }
 
-bool spawnSameIntegrity(const std::wstring& exePath, const std::wstring& cmdLine, const std::wstring& workDir) {
+bool spawnSameIntegrity(
+    const std::wstring& exePath,
+    const std::wstring& cmdLine,
+    const std::wstring& workDir,
+    DWORD* outPid = nullptr
+) {
     std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
     mutableCmd.push_back(L'\0');
 
@@ -121,9 +137,49 @@ bool spawnSameIntegrity(const std::wstring& exePath, const std::wstring& cmdLine
     if (!created) {
         return false;
     }
+    if (outPid != nullptr) {
+        *outPid = pi.dwProcessId;
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;
+}
+
+struct LaunchResetGuard {
+    std::atomic<bool>& flag;
+    ~LaunchResetGuard() {
+        flag.store(false);
+    }
+};
+
+struct UiLaunchController {
+    std::mutex workerMutex;
+    std::thread worker;
+    std::atomic<bool> isLaunchingUi{ false };
+    std::atomic<bool> isStopping{ false };
+
+    ~UiLaunchController() {
+        shutdown();
+    }
+
+    void shutdown() {
+        isStopping.store(true);
+        std::thread workerToJoin;
+        {
+            std::lock_guard<std::mutex> lock(workerMutex);
+            if (worker.joinable()) {
+                workerToJoin = std::move(worker);
+            }
+        }
+        if (workerToJoin.joinable()) {
+            workerToJoin.join();
+        }
+    }
+};
+
+UiLaunchController& getLaunchController() {
+    static UiLaunchController controller;
+    return controller;
 }
 
 }
@@ -158,28 +214,63 @@ bool ProcessLauncher::openUI(const std::wstring& initialTab) {
         return true;
     }
 
-    std::wstring workDir = getExecutableDir();
-    std::wstring uiPath = workDir + L"\\app\\AthKeyUI.exe";
-    DWORD attrs = GetFileAttributesW(uiPath.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        uiPath = workDir + L"\\AthKeyUI.exe";
-        attrs = GetFileAttributesW(uiPath.c_str());
-        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    auto& controller = getLaunchController();
+    if (controller.isStopping.load()) {
+        return false;
+    }
+    if (controller.isLaunchingUi.exchange(true)) {
+        return true;
+    }
+
+    AllowSetForegroundWindow(ASFW_ANY);
+    bool shouldTryMedium = IsUserAnAdmin() != FALSE;
+
+    {
+        std::lock_guard<std::mutex> lock(controller.workerMutex);
+        if (controller.isStopping.load()) {
+            controller.isLaunchingUi.store(false);
             return false;
         }
-    }
-
-    std::wstring cmdLine = L"\"" + uiPath + L"\"";
-    if (!initialTab.empty()) {
-        cmdLine += L" --tab=" + initialTab;
-    }
-
-    if (IsUserAnAdmin()) {
-        if (spawnMediumIntegrity(uiPath, cmdLine, workDir)) {
-            return true;
+        if (controller.worker.joinable()) {
+            controller.worker.join();
         }
+        controller.worker = std::thread([&controller, initialTab, shouldTryMedium]() {
+            LaunchResetGuard resetGuard{ controller.isLaunchingUi };
+
+            std::wstring workDir = ProcessLauncher::getExecutableDir();
+            std::wstring uiPath = workDir + L"\\app\\AthKeyUI.exe";
+            DWORD attrs = GetFileAttributesW(uiPath.c_str());
+            if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                uiPath = workDir + L"\\AthKeyUI.exe";
+                attrs = GetFileAttributesW(uiPath.c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                    return;
+                }
+            }
+
+            std::wstring cmdLine = L"\"" + uiPath + L"\"";
+            if (!initialTab.empty()) {
+                cmdLine += L" --tab=" + initialTab;
+            }
+
+            DWORD spawnedPid = 0;
+            bool isSpawned = false;
+            if (shouldTryMedium) {
+                isSpawned = spawnMediumIntegrity(uiPath, cmdLine, workDir, &spawnedPid);
+            }
+            if (!isSpawned) {
+                isSpawned = spawnSameIntegrity(uiPath, cmdLine, workDir, &spawnedPid);
+            }
+            if (isSpawned && spawnedPid != 0) {
+                AllowSetForegroundWindow(spawnedPid);
+            }
+        });
     }
-    return spawnSameIntegrity(uiPath, cmdLine, workDir);
+    return true;
+}
+
+void ProcessLauncher::shutdown() {
+    getLaunchController().shutdown();
 }
 
 bool ProcessLauncher::launchCurrentProcessMediumIntegrity(const std::wstring& params) {

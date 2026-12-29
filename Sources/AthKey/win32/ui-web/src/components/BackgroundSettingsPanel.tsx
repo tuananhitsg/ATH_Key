@@ -1,5 +1,5 @@
 import { ChevronRight, Image as ImageIcon, RotateCcw, Upload, X } from "lucide-react";
-import { useId, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import {
   BACKGROUND_LIMITS,
   DEFAULT_BACKGROUND_SETTINGS,
@@ -92,6 +92,12 @@ export function BackgroundSettingsPanel({
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDraggingPosition, setIsDraggingPosition] = useState(false);
   const fitRadioName = useId();
+  const dragRectRef = useRef<DOMRect | null>(null);
+  const lastPositionRef = useRef<{ x: number; y: number } | null>(null);
+  const pendingClientPosRef = useRef<{ x: number; y: number } | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const onUiLivePatchRef = useRef(onUiLivePatch);
+  onUiLivePatchRef.current = onUiLivePatch;
 
   const hasCustomBackground = Boolean(ui.backgroundImage);
   const backgroundUrl = hasCustomBackground ? getMediaUrl(ui.backgroundImage) : "";
@@ -100,40 +106,93 @@ export function BackgroundSettingsPanel({
   const previewVars = buildBackgroundCssVars(resolved);
   const canAdjustPosition = resolved.fit !== "fill";
 
-  const updatePositionFromPointer = (e: PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
+  const cancelDragFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingClientPosRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelDragFrame();
+      dragRectRef.current = null;
+      lastPositionRef.current = null;
+    };
+  }, [cancelDragFrame]);
+
+  const applyPointerPosition = useCallback((clientX: number, clientY: number) => {
+    const rect = dragRectRef.current;
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
       return;
     }
-    const nextX = clampPercent((e.clientX - rect.left) / rect.width);
-    const nextY = clampPercent((e.clientY - rect.top) / rect.height);
-    onUiLivePatch({ backgroundPositionX: nextX, backgroundPositionY: nextY });
-  };
+    const nextX = clampPercent((clientX - rect.left) / rect.width);
+    const nextY = clampPercent((clientY - rect.top) / rect.height);
+    const prev = lastPositionRef.current;
+    if (prev && prev.x === nextX && prev.y === nextY) {
+      return;
+    }
+    lastPositionRef.current = { x: nextX, y: nextY };
+    onUiLivePatchRef.current({ backgroundPositionX: nextX, backgroundPositionY: nextY });
+  }, []);
 
   const handlePreviewPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!canAdjustPosition || e.button !== 0) {
       return;
     }
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    cancelDragFrame();
+    dragRectRef.current = rect;
+    lastPositionRef.current = { x: resolved.positionX, y: resolved.positionY };
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDraggingPosition(true);
-    updatePositionFromPointer(e);
+    applyPointerPosition(e.clientX, e.clientY);
   };
 
   const handlePreviewPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!isDraggingPosition || !canAdjustPosition) {
+    if (!dragRectRef.current || !canAdjustPosition) {
       return;
     }
-    updatePositionFromPointer(e);
+    pendingClientPosRef.current = { x: e.clientX, y: e.clientY };
+    if (rafIdRef.current !== null) {
+      return;
+    }
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      const pending = pendingClientPosRef.current;
+      pendingClientPosRef.current = null;
+      if (pending) {
+        applyPointerPosition(pending.x, pending.y);
+      }
+    });
   };
 
-  const handlePreviewPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
-    if (!isDraggingPosition) {
+  const finishPreviewDrag = (e: PointerEvent<HTMLDivElement>, shouldFlush: boolean) => {
+    if (!dragRectRef.current && !isDraggingPosition) {
       return;
     }
+    cancelDragFrame();
+    if (shouldFlush && canAdjustPosition) {
+      applyPointerPosition(e.clientX, e.clientY);
+    }
+    dragRectRef.current = null;
+    lastPositionRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     setIsDraggingPosition(false);
+  };
+
+  const handlePreviewPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    finishPreviewDrag(e, true);
+  };
+
+  const handlePreviewPointerCancel = (e: PointerEvent<HTMLDivElement>) => {
+    finishPreviewDrag(e, false);
   };
 
   const handlePreviewDoubleClick = () => {
@@ -254,8 +313,8 @@ export function BackgroundSettingsPanel({
                 aria-hidden="true"
                 onPointerDown={handlePreviewPointerDown}
                 onPointerMove={handlePreviewPointerMove}
-                onPointerUp={handlePreviewPointerEnd}
-                onPointerCancel={handlePreviewPointerEnd}
+                onPointerUp={handlePreviewPointerUp}
+                onPointerCancel={handlePreviewPointerCancel}
                 onDoubleClick={handlePreviewDoubleClick}
               >
                 <div

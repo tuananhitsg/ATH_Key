@@ -14,8 +14,8 @@ import type {
 
 interface WebViewBridge {
   postMessage: (message: unknown) => void;
-  addEventListener: (type: "message", listener: (ev: MessageEvent) => void) => void;
-  removeEventListener: (type: "message", listener: (ev: MessageEvent) => void) => void;
+  addEventListener: (type: "message", listener: (ev: MessageEvent<unknown>) => void) => void;
+  removeEventListener: (type: "message", listener: (ev: MessageEvent<unknown>) => void) => void;
 }
 
 declare global {
@@ -159,7 +159,7 @@ function createMockState(): CoreState {
         { key: "sig", value: "Trân trọng,\nĐội ngũ kỹ thuật" }
       ]
     },
-    version: "1.0.1-mock",
+    version: "1.0.2-mock",
     isAdmin: false,
     isPortable: false,
     dataDir: "C:\\Users\\Demo\\AppData\\Roaming\\AthKey"
@@ -194,39 +194,101 @@ function deepMerge(target: Record<string, unknown>, patch: Record<string, unknow
   return result;
 }
 
-function emitEvent<K extends keyof IpcEventMap>(eventName: K, data: IpcEventMap[K]): void {
+const VALID_IPC_EVENTS: ReadonlySet<string> = new Set<keyof IpcEventMap>([
+  "language_changed",
+  "smart_switch_learned",
+  "navigate_tab",
+  "core_connected",
+  "core_disconnected",
+  "initial_state"
+]);
+
+interface HostEventMessage {
+  event: keyof IpcEventMap;
+  data: unknown;
+}
+
+interface HostResponseMessage {
+  id: number;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+}
+
+type HostMessage = HostEventMessage | HostResponseMessage;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isIpcEventName(value: string): value is keyof IpcEventMap {
+  return VALID_IPC_EVENTS.has(value);
+}
+
+function parseHostMessage(raw: unknown): HostMessage | null {
+  let candidate: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      candidate = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!isPlainRecord(candidate)) {
+    return null;
+  }
+  if (typeof candidate.event === "string" && isIpcEventName(candidate.event)) {
+    return {
+      event: candidate.event,
+      data: candidate.data ?? {}
+    };
+  }
+  if (typeof candidate.id === "number" && typeof candidate.ok === "boolean") {
+    return {
+      id: candidate.id,
+      ok: candidate.ok,
+      data: candidate.data,
+      error: typeof candidate.error === "string" ? candidate.error : undefined
+    };
+  }
+  return null;
+}
+
+function dispatchHostEvent(eventName: keyof IpcEventMap, payload: unknown): void {
   const handlers = eventListeners.get(eventName);
   if (!handlers) {
     return;
   }
   for (const handler of handlers) {
-    handler(data);
+    handler(payload);
   }
 }
 
-function handleHostMessage(ev: MessageEvent): void {
-  const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-  if (!parsed || typeof parsed !== "object") {
+function emitEvent<K extends keyof IpcEventMap>(eventName: K, data: IpcEventMap[K]): void {
+  dispatchHostEvent(eventName, data);
+}
+
+function handleHostMessage(ev: MessageEvent<unknown>): void {
+  const msg = parseHostMessage(ev.data);
+  if (!msg) {
     return;
   }
 
-  if (typeof parsed.event === "string") {
-    emitEvent(parsed.event as keyof IpcEventMap, parsed.data ?? {});
+  if ("event" in msg) {
+    dispatchHostEvent(msg.event, msg.data);
     return;
   }
 
-  if (typeof parsed.id === "number") {
-    const entry = pendingCalls.get(parsed.id);
-    if (!entry) {
-      return;
-    }
-    pendingCalls.delete(parsed.id);
-    window.clearTimeout(entry.timerId);
-    if (parsed.ok) {
-      entry.resolve(parsed.data);
-    } else {
-      entry.reject(new Error(parsed.error || "ipc_error"));
-    }
+  const entry = pendingCalls.get(msg.id);
+  if (!entry) {
+    return;
+  }
+  pendingCalls.delete(msg.id);
+  window.clearTimeout(entry.timerId);
+  if (msg.ok) {
+    entry.resolve(msg.data);
+  } else {
+    entry.reject(new Error(msg.error || "ipc_error"));
   }
 }
 
@@ -450,7 +512,7 @@ export function getMediaUrl(fileName: string): string {
   if (!fileName || !isWebViewHost()) {
     return "";
   }
-  return `https://athkey-media.local/${encodeURIComponent(fileName)}`;
+  return `https://athkey-media.example/${encodeURIComponent(fileName)}`;
 }
 
 export async function setBeepSound(

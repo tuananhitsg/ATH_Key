@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
+import { ToastBanner, type ToastBannerHandle } from "./components/ToastBanner";
 import { buildBackgroundCssVars, resolveBackgroundSettings } from "./lib/background";
 import {
   consumeInitialState,
@@ -106,12 +107,13 @@ export default function App() {
   const [isSystemDark, setIsSystemDark] = useState(getSystemIsDark);
   const [state, setState] = useState<CoreState | null>(() => consumeInitialState());
   const [isConnected, setIsConnected] = useState(() => !isWebViewHost() || Boolean(state));
-  const [toastText, setToastText] = useState("");
-  const toastTimerRef = useRef<number | null>(null);
+  const toastRef = useRef<ToastBannerHandle>(null);
   const uiPatchSeqRef = useRef(0);
   const toggleLangSeqRef = useRef(0);
   const pendingUiPatchRef = useRef<DeepPartial<UiConfig> | null>(null);
   const uiPatchTimerRef = useRef<number | null>(null);
+  const stateRef = useRef<CoreState | null>(state);
+  const shouldCheckInlineEchoRef = useRef(Boolean(state));
   const hasStateRef = useRef(Boolean(state));
   const languageRef = useRef(state?.config.typing.language ?? 1);
   const needsRefreshRef = useRef(false);
@@ -134,6 +136,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    stateRef.current = state;
     hasStateRef.current = Boolean(state);
     if (state) {
       languageRef.current = state.config.typing.language;
@@ -142,7 +145,7 @@ export default function App() {
 
   useEffect(() => {
     if (state) {
-      applyThemeMode(state.config.ui.theme);
+      applyThemeMode(state.config.ui.theme, false);
       applyAccentColor(state.config.ui.accentColor);
     }
   }, []);
@@ -152,14 +155,7 @@ export default function App() {
   }, [activeTab]);
 
   const showToast = useCallback((message: string) => {
-    setToastText(message);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastText("");
-      toastTimerRef.current = null;
-    }, 2400);
+    toastRef.current?.show(message);
   }, []);
 
   const loadCoreState = useCallback(() => {
@@ -177,9 +173,16 @@ export default function App() {
   useEffect(() => {
     const unsubInitial = onEvent("initial_state", (next) => {
       setIsConnected(true);
-      setState(next);
-      hasStateRef.current = true;
       needsRefreshRef.current = false;
+      if (shouldCheckInlineEchoRef.current) {
+        shouldCheckInlineEchoRef.current = false;
+        if (stateRef.current && JSON.stringify(stateRef.current) === JSON.stringify(next)) {
+          return;
+        }
+      }
+      setState(next);
+      stateRef.current = next;
+      hasStateRef.current = true;
       applyThemeMode(next.config.ui.theme);
       applyAccentColor(next.config.ui.accentColor);
     });
@@ -193,6 +196,7 @@ export default function App() {
     const unsubDisc = onEvent("core_disconnected", () => {
       setIsConnected(false);
       needsRefreshRef.current = true;
+      shouldCheckInlineEchoRef.current = false;
     });
     const unsubLang = onEvent("language_changed", (data) => {
       setState((prev) =>
@@ -246,9 +250,6 @@ export default function App() {
       unsubLang();
       unsubLearned();
       unsubNav();
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
       if (uiPatchTimerRef.current !== null) {
         window.clearTimeout(uiPatchTimerRef.current);
         uiPatchTimerRef.current = null;
@@ -331,7 +332,7 @@ export default function App() {
           setState((prev) => (prev ? { ...prev, config: res.config } : prev));
         }
         if (mergedPatch.ui?.theme) {
-          applyThemeMode(mergedPatch.ui.theme as ThemeMode);
+          applyThemeMode(mergedPatch.ui.theme);
         }
         if (mergedPatch.ui?.accentColor) {
           applyAccentColor(mergedPatch.ui.accentColor);
@@ -346,7 +347,7 @@ export default function App() {
     [showToast, clearPendingUiPatch]
   );
 
-  const handleQuickToggleLanguage = useCallback(async () => {
+  const handleQuickToggleLanguage = useCallback(() => {
     if (!hasStateRef.current) {
       return;
     }
@@ -366,27 +367,29 @@ export default function App() {
         : prev
     );
     showToast(nextLang ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh");
-    try {
-      const res = await toggleLanguage();
-      if (toggleLangSeqRef.current === sentSeq) {
-        languageRef.current = res.config.typing.language;
-        setState((prev) => {
-          if (!prev) {
-            return prev;
-          }
-          const nextConfig = pendingUiPatchRef.current
-            ? { ...res.config, ui: applyUiPatchToState(res.config.ui, pendingUiPatchRef.current) }
-            : res.config;
-          return { ...prev, config: nextConfig };
-        });
-        showToast(res.config.typing.language ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh");
+    void (async () => {
+      try {
+        const res = await toggleLanguage();
+        if (toggleLangSeqRef.current === sentSeq) {
+          languageRef.current = res.config.typing.language;
+          setState((prev) => {
+            if (!prev) {
+              return prev;
+            }
+            const nextConfig = pendingUiPatchRef.current
+              ? { ...res.config, ui: applyUiPatchToState(res.config.ui, pendingUiPatchRef.current) }
+              : res.config;
+            return { ...prev, config: nextConfig };
+          });
+          showToast(res.config.typing.language ? "Đã bật Tiếng Việt" : "Đã chuyển sang Tiếng Anh");
+        }
+      } catch (err) {
+        if (toggleLangSeqRef.current === sentSeq) {
+          loadCoreState();
+        }
+        showToast(err instanceof Error ? err.message : String(err));
       }
-    } catch (err) {
-      if (toggleLangSeqRef.current === sentSeq) {
-        loadCoreState();
-      }
-      showToast(err instanceof Error ? err.message : String(err));
-    }
+    })();
   }, [showToast, loadCoreState]);
 
   const handleSmartSwitchChange = useCallback((next: SmartSwitchConfig) => {
@@ -450,28 +453,42 @@ export default function App() {
 
   const themeMode = state?.config.ui.theme ?? "system";
   const isDarkUi = themeMode === "dark" || (themeMode === "system" && isSystemDark);
+  const isDarkUiRef = useRef(isDarkUi);
+  isDarkUiRef.current = isDarkUi;
 
-  const handleToggleTheme = useCallback(async () => {
-    if (!state) return;
-    const nextTheme: ThemeMode = isDarkUi ? "light" : "dark";
-    await applyPatch({ ui: { theme: nextTheme } });
-  }, [state, isDarkUi, applyPatch]);
+  const handleToggleTheme = useCallback(() => {
+    if (!hasStateRef.current) {
+      return;
+    }
+    const nextTheme: ThemeMode = isDarkUiRef.current ? "light" : "dark";
+    void applyPatch({ ui: { theme: nextTheme } });
+  }, [applyPatch]);
 
   const isOverlayOpen = isNarrowViewport && isNarrowOverlayOpen;
   const isSidebarCollapsed = isNarrowViewport ? !isNarrowOverlayOpen : isUserCollapsed;
   const isGridRailCollapsed = isNarrowViewport || isUserCollapsed;
 
-  const backgroundUrl = state?.config.ui.backgroundImage
-    ? getMediaUrl(state.config.ui.backgroundImage)
+  const uiConfig = state?.config.ui;
+  const backgroundUrl = uiConfig?.backgroundImage
+    ? getMediaUrl(uiConfig.backgroundImage)
     : "";
-  const shellStyle = backgroundUrl
-    ? buildBackgroundCssVars(resolveBackgroundSettings(state?.config.ui))
-    : undefined;
+  const backgroundState = useMemo(() => {
+    if (!uiConfig?.backgroundImage) {
+      return null;
+    }
+    const resolved = resolveBackgroundSettings(uiConfig);
+    return {
+      style: buildBackgroundCssVars(resolved),
+      isCardOpaque: resolved.cardOpacity >= 100
+    };
+  }, [uiConfig]);
+  const isCardOpaque = Boolean(backgroundUrl && backgroundState?.isCardOpaque);
 
   return (
     <div
       className={`app-shell ${backgroundUrl ? "has-custom-bg" : ""} ${isGridRailCollapsed ? "is-sidebar-collapsed" : ""}`}
-      style={shellStyle}
+      data-card-opaque={isCardOpaque ? "true" : undefined}
+      style={backgroundState?.style}
     >
       {backgroundUrl && (
         <>
@@ -493,7 +510,11 @@ export default function App() {
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        state={state}
+        language={state?.config.typing.language ?? 1}
+        version={state?.version ?? ""}
+        isAdmin={Boolean(state?.isAdmin)}
+        isPortable={Boolean(state?.isPortable)}
+        hasState={Boolean(state)}
         isConnected={isConnected}
         isCollapsed={isSidebarCollapsed}
         isNarrowViewport={isNarrowViewport}
@@ -501,8 +522,8 @@ export default function App() {
         isDarkUi={isDarkUi}
         onToggleCollapse={handleToggleSidebar}
         onCloseOverlay={handleCloseSidebarOverlay}
-        onToggleTheme={() => void handleToggleTheme()}
-        onQuickToggleLanguage={() => void handleQuickToggleLanguage()}
+        onToggleTheme={handleToggleTheme}
+        onQuickToggleLanguage={handleQuickToggleLanguage}
       />
 
       <main className="main-viewport" inert={isOverlayOpen}>
@@ -563,11 +584,7 @@ export default function App() {
         )}
       </main>
 
-      {toastText && (
-        <div className="toast-banner" role="status" aria-live="polite">
-          {toastText}
-        </div>
-      )}
+      <ToastBanner ref={toastRef} />
     </div>
   );
 }

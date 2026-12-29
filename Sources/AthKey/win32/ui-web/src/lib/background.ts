@@ -107,15 +107,23 @@ export function resolveBackgroundSettings(ui: Partial<UiConfig> | undefined): Re
 }
 
 export function buildBackgroundCssVars(resolved: ResolvedBackgroundSettings): CSSProperties {
+  const filterParts: string[] = [];
+  if (resolved.blur > 0) {
+    filterParts.push(`blur(${resolved.blur}px)`);
+  }
+  if (resolved.brightness !== 100) {
+    filterParts.push(`brightness(${resolved.brightness}%)`);
+  }
+  const bgFilter = filterParts.length > 0 ? filterParts.join(" ") : "none";
+
   return {
     "--app-bg-overlay-opacity": String(resolved.overlay / 100),
-    "--app-bg-blur": `${resolved.blur}px`,
+    "--app-bg-filter": bgFilter,
     "--app-bg-scale": String(resolved.scale),
     "--app-bg-size": resolved.cssSize,
     "--app-bg-repeat": resolved.cssRepeat,
     "--app-bg-pos-x": `${resolved.positionX}%`,
     "--app-bg-pos-y": `${resolved.positionY}%`,
-    "--app-bg-brightness": `${resolved.brightness}%`,
     "--app-card-opacity": `${resolved.cardOpacity}%`,
     "--app-sidebar-opacity": `${resolved.sidebarOpacity}%`
   } as CSSProperties;

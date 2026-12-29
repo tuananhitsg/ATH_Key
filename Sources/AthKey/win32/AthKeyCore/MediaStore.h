@@ -34,7 +34,7 @@ private:
     std::thread audioWorker;
     std::wstring pendingMp3Path;
     int pendingMp3Volume = 80;
-    bool hasPendingMp3 = false;
+    bool hasPendingSound = false;
     bool shouldCloseMci = false;
     bool isStopping = false;
 };

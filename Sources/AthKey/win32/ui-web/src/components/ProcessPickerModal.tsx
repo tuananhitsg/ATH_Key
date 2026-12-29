@@ -1,7 +1,10 @@
 import { Plus, RefreshCw, Search, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { listRunningApps } from "../lib/ipc";
 import type { RunningApp } from "../types/athkey";
+
+const SUPPORTS_DIALOG_CLOSED_BY =
+  typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
 
 interface ProcessPickerModalProps {
   isOpen: boolean;
@@ -17,49 +20,70 @@ export function ProcessPickerModal({
   onClose
 }: ProcessPickerModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const loadSeqRef = useRef(0);
   const titleId = useId();
   const [apps, setApps] = useState<RunningApp[]>([]);
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const loadApps = async () => {
+  if (!isOpen && query !== "") {
+    setQuery("");
+  }
+
+  const loadApps = useCallback(async () => {
+    const reqId = ++loadSeqRef.current;
     setIsLoading(true);
     try {
       const res = await listRunningApps();
+      if (loadSeqRef.current !== reqId) {
+        return;
+      }
       setApps(res.apps);
     } finally {
-      setIsLoading(false);
+      if (loadSeqRef.current === reqId) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
       return;
     }
-    if (isOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
+    if (!isOpen) {
+      if (dialog.open) {
+        dialog.close();
       }
-      setQuery("");
-      void loadApps();
-    } else if (dialog.open) {
-      dialog.close();
+      return;
     }
-  }, [isOpen]);
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    void loadApps();
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [isOpen, loadApps]);
 
   useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
     const dialog = dialogRef.current;
     if (!dialog) {
       return;
     }
     const handleClose = () => {
       dialog.returnValue = "";
-      onClose();
+      setQuery("");
+      onCloseRef.current();
     };
     dialog.addEventListener("close", handleClose);
 
-    if ("closedBy" in HTMLDialogElement.prototype) {
+    if (SUPPORTS_DIALOG_CLOSED_BY) {
       return () => dialog.removeEventListener("close", handleClose);
     }
 
@@ -83,7 +107,7 @@ export function ProcessPickerModal({
       dialog.removeEventListener("pointerdown", handleDown);
       dialog.removeEventListener("pointerup", handleUp);
     };
-  }, [onClose]);
+  }, [isOpen]);
 
   const existingSet = useMemo(
     () => new Set(existingApps.map((name) => name.toLowerCase())),
@@ -107,7 +131,7 @@ export function ProcessPickerModal({
       ref={dialogRef}
       className="modal-dialog is-wide"
       aria-labelledby={titleId}
-      {...({ closedby: "any" } as Record<string, string>)}
+      closedby="any"
     >
       <div className="modal-header">
         <h1 id={titleId}>Chọn ứng dụng đang mở</h1>

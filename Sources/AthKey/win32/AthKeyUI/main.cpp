@@ -947,7 +947,6 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     }
 
     ChangeWindowMessageFilterEx(gMainWnd, WM_CLOSE, MSGFLT_ALLOW, nullptr);
-    reloadLanguageIcons(gMainWnd, hInstance, monitorDpi);
     applyWindowTheme(gMainWnd, isDark);
 
     WebViewOptions options;

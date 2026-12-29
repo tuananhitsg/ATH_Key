@@ -8,8 +8,8 @@ IDI_UI_ICON_VI  ICON "..\\AthKey\\AthKey\\StatusViet.ico"
 IDI_UI_ICON_EN  ICON "..\\AthKey\\AthKey\\StatusEng.ico"
 
 1 VERSIONINFO
- FILEVERSION 1,0,1,0
- PRODUCTVERSION 1,0,1,0
+ FILEVERSION 1,0,2,0
+ PRODUCTVERSION 1,0,2,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -22,12 +22,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "AthKey"
             VALUE "FileDescription", "AthKey - Cài đặt"
-            VALUE "FileVersion", "1.0.1.0"
+            VALUE "FileVersion", "1.0.2.0"
             VALUE "InternalName", "AthKeyUI.exe"
             VALUE "LegalCopyright", "Copyright (C) 2019 - Mai Vũ Tuyên"
             VALUE "OriginalFilename", "AthKeyUI.exe"
             VALUE "ProductName", "AthKey"
-            VALUE "ProductVersion", "1.0.1.0"
+            VALUE "ProductVersion", "1.0.2.0"
         END
     END
     BLOCK "VarFileInfo"

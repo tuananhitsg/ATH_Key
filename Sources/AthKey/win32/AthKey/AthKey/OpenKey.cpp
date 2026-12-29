@@ -149,10 +149,9 @@ extern int vShowOnStartUp;
 extern int vRunWithWindows;
 
 static HHOOK hKeyboardHook;
-static HHOOK hMouseHook;
 static HWINEVENTHOOK hSystemEvent;
+static HWND rawInputWnd = nullptr;
 static KBDLLHOOKSTRUCT* keyboardData;
-static MSLLHOOKSTRUCT* mouseData;
 static vKeyHookState* pData;
 static vector<Uint16> _syncKey;
 static Uint32 _flag = 0, _lastFlag = 0, _privateFlag;
@@ -177,13 +176,114 @@ static bool _hasJustUsedHotKey = false;
 static INPUT backspaceEvent[2];
 static INPUT keyEvent[2];
 
+constexpr wchar_t kRawInputWindowClass[] = L"AthKeyRawInputSinkClass";
+constexpr USHORT kHidUsagePageGeneric = 0x01;
+constexpr USHORT kHidUsageGenericMouse = 0x02;
+constexpr USHORT kMouseButtonResetMask =
+	RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP |
+	RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_UP |
+	RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_UP |
+	RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_4_UP |
+	RI_MOUSE_BUTTON_5_DOWN | RI_MOUSE_BUTTON_5_UP;
+
 LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam);
-LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam);
 VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime);
 
+static LRESULT CALLBACK rawInputWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+	if (uMsg != WM_INPUT) {
+		return DefWindowProcW(hwnd, uMsg, wParam, lParam);
+	}
+
+	RAWINPUT raw{};
+	UINT size = sizeof(raw);
+	UINT copied = GetRawInputData(
+		reinterpret_cast<HRAWINPUT>(lParam),
+		RID_INPUT,
+		&raw,
+		&size,
+		sizeof(RAWINPUTHEADER)
+	);
+	if (copied != static_cast<UINT>(-1) &&
+		copied > 0 &&
+		raw.header.dwType == RIM_TYPEMOUSE &&
+		raw.data.mouse.usButtonFlags != 0 &&
+		(raw.data.mouse.usButtonFlags & kMouseButtonResetMask) != 0) {
+		vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
+		if (IS_DOUBLE_CODE(vCodeTable)) {
+			_syncKey.clear();
+		}
+	}
+
+	return DefWindowProcW(hwnd, uMsg, wParam, lParam);
+}
+
+static void initRawInputMouseSink(HINSTANCE hInstance) {
+	if (rawInputWnd != nullptr) {
+		return;
+	}
+
+	WNDCLASSEXW wcex{};
+	wcex.cbSize = sizeof(wcex);
+	wcex.lpfnWndProc = rawInputWndProc;
+	wcex.hInstance = hInstance;
+	wcex.lpszClassName = kRawInputWindowClass;
+	if (!RegisterClassExW(&wcex) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+		return;
+	}
+
+	rawInputWnd = CreateWindowExW(
+		0,
+		kRawInputWindowClass,
+		L"",
+		0,
+		0,
+		0,
+		0,
+		0,
+		HWND_MESSAGE,
+		nullptr,
+		hInstance,
+		nullptr
+	);
+	if (rawInputWnd == nullptr) {
+		return;
+	}
+
+	RAWINPUTDEVICE rid{};
+	rid.usUsagePage = kHidUsagePageGeneric;
+	rid.usUsage = kHidUsageGenericMouse;
+	rid.dwFlags = RIDEV_INPUTSINK;
+	rid.hwndTarget = rawInputWnd;
+	if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
+		DestroyWindow(rawInputWnd);
+		rawInputWnd = nullptr;
+	}
+}
+
+static void freeRawInputMouseSink() {
+	if (rawInputWnd == nullptr) {
+		return;
+	}
+	RAWINPUTDEVICE rid{};
+	rid.usUsagePage = kHidUsagePageGeneric;
+	rid.usUsage = kHidUsageGenericMouse;
+	rid.dwFlags = RIDEV_REMOVE;
+	rid.hwndTarget = nullptr;
+	RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	DestroyWindow(rawInputWnd);
+	rawInputWnd = nullptr;
+}
+
 void OpenKeyFree() {
-	ConfigStore::getInstance().flushPendingSaves();
-	MediaStore::getInstance().shutdown();
+	freeRawInputMouseSink();
+	if (hKeyboardHook != nullptr) {
+		UnhookWindowsHookEx(hKeyboardHook);
+		hKeyboardHook = nullptr;
+	}
+	if (hSystemEvent != nullptr) {
+		UnhookWinEvent(hSystemEvent);
+		hSystemEvent = nullptr;
+	}
 	if (_restoreClipboardTimerId != 0) {
 		KillTimer(NULL, _restoreClipboardTimerId);
 		_restoreClipboardTimerId = 0;
@@ -194,9 +294,9 @@ void OpenKeyFree() {
 	_savedClipboardFormats.clear();
 	_injectedClipboardSeq = 0;
 	_hasSavedClipboard = false;
-	UnhookWindowsHookEx(hMouseHook);
-	UnhookWindowsHookEx(hKeyboardHook);
-	UnhookWinEvent(hSystemEvent);
+	ConfigStore::getInstance().flush();
+	MediaStore::getInstance().shutdown();
+	ConfigStore::getInstance().shutdown();
 }
 
 void OpenKeyInit() {
@@ -228,10 +328,9 @@ void OpenKeyInit() {
 	if (GetKeyState(VK_CAPITAL) == 1) _flag |= MASK_CAPITAL;
 	if (GetKeyState(VK_SCROLL) < 0) _flag |= MASK_SCROLL;
 
-	//init hook
 	HINSTANCE hInstance = GetModuleHandle(NULL);
 	hKeyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboardHookProcess, hInstance, 0);
-	hMouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseHookProcess, hInstance, 0);
+	initRawInputMouseSink(hInstance);
 	hSystemEvent = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, winEventProcCallback, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 }
 
@@ -775,30 +874,6 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		return -1; //consume event
 	}
 	return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
-}
-
-LRESULT CALLBACK mouseHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
-	mouseData = (MSLLHOOKSTRUCT *)lParam;
-	switch (wParam) {
-	case WM_LBUTTONDOWN:
-	
-	case WM_RBUTTONDOWN:
-	case WM_MBUTTONDOWN:
-	case WM_XBUTTONDOWN:
-	case WM_NCXBUTTONDOWN:
-	case WM_LBUTTONUP:
-	case WM_RBUTTONUP:
-	case WM_MBUTTONUP:
-	case WM_XBUTTONUP:
-	case WM_NCXBUTTONUP:
-		//send event signal to Engine
-		vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
-		if (IS_DOUBLE_CODE(vCodeTable)) { //VNI
-			_syncKey.clear();
-		}
-		break;
-	}
-	return CallNextHookEx(hMouseHook, nCode, wParam, lParam);
 }
 
 VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime) {

@@ -330,9 +330,7 @@ body,
   background-size: var(--app-bg-size, cover);
   background-position: var(--app-bg-pos-x, 50%) var(--app-bg-pos-y, 50%);
   background-repeat: var(--app-bg-repeat, no-repeat);
-  filter:
-    blur(var(--app-bg-blur, 4px))
-    brightness(var(--app-bg-brightness, 100%));
+  filter: var(--app-bg-filter, blur(4px));
   transform: scale(var(--app-bg-scale, 1.024));
 }
 
@@ -378,9 +376,23 @@ body,
   z-index: 20;
 }
 
+.sidebar.is-narrow-rail::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0 -1px;
+  z-index: -1;
+  pointer-events: none;
+  box-shadow: var(--picker-shadow);
+  opacity: 0;
+}
+
 .sidebar.is-narrow-rail.is-overlay-open {
   inline-size: 248px;
-  box-shadow: var(--picker-shadow);
+}
+
+.sidebar.is-narrow-rail.is-overlay-open::after {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -391,8 +403,11 @@ body,
   .sidebar.is-narrow-rail {
     transition:
       inline-size 0.18s cubic-bezier(0.2, 0, 0, 1),
-      box-shadow 0.18s ease,
       background-color 0.18s ease;
+  }
+
+  .sidebar.is-narrow-rail::after {
+    transition: opacity 0.18s ease;
   }
 }
 
@@ -419,6 +434,20 @@ body,
 
 .app-shell.has-custom-bg .data-row {
   background: color-mix(in oklab, var(--surface) var(--app-card-opacity, 82%), transparent);
+}
+
+.app-shell.has-custom-bg[data-card-opaque="true"] .sidebar:not(.is-overlay-open),
+.app-shell.has-custom-bg[data-card-opaque="true"] .setting-card,
+.app-shell.has-custom-bg[data-card-opaque="true"] .bg-panel-card,
+.app-shell.has-custom-bg[data-card-opaque="true"] .tag-editor,
+.app-shell.has-custom-bg[data-card-opaque="true"] .radio-pill,
+.app-shell.has-custom-bg[data-card-opaque="true"] .about-footer,
+.app-shell.has-custom-bg[data-card-opaque="true"] .macro-form,
+.app-shell.has-custom-bg[data-card-opaque="true"] .convert-card,
+.app-shell.has-custom-bg[data-card-opaque="true"] .empty-state,
+.app-shell.has-custom-bg[data-card-opaque="true"] .bg-preview-sidebar,
+.app-shell.has-custom-bg[data-card-opaque="true"] .bg-preview-card {
+  backdrop-filter: none;
 }
 
 .sidebar-toggle-btn {
@@ -574,7 +603,7 @@ body,
   .nav-item-label,
   .status-label,
   .sidebar-theme-label {
-    transition: opacity 0.14s ease, max-width 0.18s cubic-bezier(0.2, 0, 0, 1);
+    transition: opacity 0.14s ease;
   }
 
   .sidebar-toggle-icon {
@@ -1031,6 +1060,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 20px;
+  contain: layout style;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1087,6 +1117,7 @@ body,
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  contain: layout style;
   transition: border-color 0.12s ease;
 }
 
@@ -1628,6 +1659,8 @@ body,
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
 }
 
 .data-row.is-macro {
@@ -2123,9 +2156,7 @@ body,
   background-size: var(--app-bg-size, cover);
   background-position: var(--app-bg-pos-x, 50%) var(--app-bg-pos-y, 50%);
   background-repeat: var(--app-bg-repeat, no-repeat);
-  filter:
-    blur(var(--app-bg-blur, 4px))
-    brightness(var(--app-bg-brightness, 100%));
+  filter: var(--app-bg-filter, blur(4px));
   transform: scale(var(--app-bg-scale, 1.024));
 }
 

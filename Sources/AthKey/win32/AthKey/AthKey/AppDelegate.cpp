@@ -14,6 +14,7 @@ redistribute your new version, it MUST be open source.
 #include "AppDelegate.h"
 #include "FloatingBadge.h"
 #include "IpcServer.h"
+#include "MediaStore.h"
 #include "ProcessLauncher.h"
 #include "../shared/IpcProtocol.h"
 #include <Shlobj.h>
@@ -117,6 +118,10 @@ int AppDelegate::run(
 		TranslateMessage(&msg);
 		DispatchMessage(&msg);
 	}
+	ConfigStore::getInstance().flush();
+	ProcessLauncher::shutdown();
+	MediaStore::getInstance().shutdown();
+	ConfigStore::getInstance().shutdown();
 	return 0;
 }
 
@@ -157,7 +162,7 @@ void AppDelegate::onToggleVietnamese(bool shouldBroadcastIpc) {
 			updatedExe = exe;
 		}
 	}
-	ConfigStore::getInstance().syncFromGlobalsAndSave();
+	ConfigStore::getInstance().scheduleDeferredSave();
 	SystemTrayHelper::updateData();
 	if (HAS_BEEP(vSwitchKeyStatus)) {
 		ConfigStore::getInstance().playSwitchSound(vLanguage != 0);
@@ -238,8 +243,10 @@ void AppDelegate::onOpenKeyExit(bool shouldCloseUi) {
 		}
 	}
 	IpcServer::getInstance().stop();
+	ProcessLauncher::shutdown();
 	FloatingBadge::getInstance().destroy();
 	OpenKeyManager::freeEngine();
+	ConfigStore::getInstance().shutdown();
 	SystemTrayHelper::removeSystemTray();
 	PostQuitMessage(0);
 }
