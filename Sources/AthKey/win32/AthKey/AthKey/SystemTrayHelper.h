@@ -14,6 +14,8 @@ redistribute your new version, it MUST be open source.
 #pragma once
 #include "stdafx.h"
 
+constexpr UINT kMsgTrayQuickConvert = WM_USER + 2020;
+
 class SystemTrayHelper {
 private:
 	static void CALLBACK WaitToCreateFakeWindow(HWND hwnd, UINT uMsg, UINT timerId, DWORD dwTime);
@@ -24,6 +26,7 @@ private:
 public:
 	static void createSystemTrayIcon(const HINSTANCE& hIns);
 	static void updateData();
+	static void showBalloon(LPCWSTR msg, LPCWSTR title = L"AthKey");
 	static void removeSystemTray();
 	static HWND getMainWindow();
 };

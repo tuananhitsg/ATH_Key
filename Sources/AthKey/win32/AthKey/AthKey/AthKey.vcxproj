@@ -218,11 +218,7 @@
     <ResourceCompile Include="AthKey.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="DefaultButton.ico" />
-    <Image Include="ExitButton.ico" />
     <Image Include="icon.ico" />
-    <Image Include="OKButton.ico" />
-    <Image Include="StartConvert.ico" />
     <Image Include="StatusEng.ico" />
     <Image Include="StatusEng10.ico" />
     <Image Include="StatusViet.ico" />

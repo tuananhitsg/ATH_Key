@@ -186,24 +186,38 @@ std::wstring WebViewHost::buildStartUrl() const {
     return url;
 }
 
+void WebViewHost::notifyInitFailed(HRESULT hr) {
+    if (hasNotifiedInitFailure) {
+        return;
+    }
+    hasNotifiedInitFailure = true;
+    if (initFailedHandler) {
+        initFailedHandler(hr);
+    }
+}
+
 bool WebViewHost::init(
     HWND targetWnd,
     const WebViewOptions& nextOptions,
     std::function<void(const std::string&)> onMessage,
-    std::function<void()> onReadyFallback
+    std::function<void()> onReadyFallback,
+    std::function<void(HRESULT)> onInitFailed
 ) {
     close();
     hostWnd = targetWnd;
     options = nextOptions;
     messageHandler = std::move(onMessage);
     readyHandler = std::move(onReadyFallback);
+    initFailedHandler = std::move(onInitFailed);
+    hasNotifiedInitFailure = false;
 
     auto* envHandler = new ComCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
         [this](HRESULT result, ICoreWebView2Environment* createdEnv) -> HRESULT {
-            if (FAILED(result) || !createdEnv || !hostWnd) {
-                if (readyHandler) {
-                    readyHandler();
-                }
+            if (!hostWnd) {
+                return E_FAIL;
+            }
+            if (FAILED(result) || !createdEnv) {
+                notifyInitFailed(FAILED(result) ? result : E_FAIL);
                 return E_FAIL;
             }
             environment = createdEnv;
@@ -211,19 +225,19 @@ bool WebViewHost::init(
 
             auto* ctrlHandler = new ComCallback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
                 [this](HRESULT ctrlResult, ICoreWebView2Controller* createdCtrl) -> HRESULT {
-                    if (FAILED(ctrlResult) || !createdCtrl || !hostWnd) {
-                        if (readyHandler) {
-                            readyHandler();
-                        }
+                    if (!hostWnd) {
+                        return E_FAIL;
+                    }
+                    if (FAILED(ctrlResult) || !createdCtrl) {
+                        notifyInitFailed(FAILED(ctrlResult) ? ctrlResult : E_FAIL);
                         return E_FAIL;
                     }
                     controller = createdCtrl;
                     controller->AddRef();
 
-                    if (FAILED(controller->get_CoreWebView2(&webview)) || !webview) {
-                        if (readyHandler) {
-                            readyHandler();
-                        }
+                    HRESULT wvHr = controller->get_CoreWebView2(&webview);
+                    if (FAILED(wvHr) || !webview) {
+                        notifyInitFailed(FAILED(wvHr) ? wvHr : E_FAIL);
                         return E_FAIL;
                     }
 
@@ -250,8 +264,8 @@ bool WebViewHost::init(
 
             HRESULT hr = environment->CreateCoreWebView2Controller(hostWnd, ctrlHandler);
             ctrlHandler->Release();
-            if (FAILED(hr) && readyHandler) {
-                readyHandler();
+            if (FAILED(hr)) {
+                notifyInitFailed(hr);
             }
             return hr;
         }
@@ -266,7 +280,11 @@ bool WebViewHost::init(
     );
     envOptions->Release();
     envHandler->Release();
-    return SUCCEEDED(hr);
+    if (FAILED(hr)) {
+        notifyInitFailed(hr);
+        return false;
+    }
+    return true;
 }
 
 void WebViewHost::configureWebView() {
@@ -421,4 +439,5 @@ void WebViewHost::close() {
     initialStateJson.clear();
     hasInjectedInitialState = false;
     hasStartedNavigation = false;
+    hasNotifiedInitFailure = false;
 }

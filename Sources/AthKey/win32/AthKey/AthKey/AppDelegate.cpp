@@ -42,7 +42,6 @@ int vTempOffSpelling = 0;
 int vAllowConsonantZFWJ = 0;
 int vQuickStartConsonant = 0;
 int vQuickEndConsonant = 0;
-int vOtherLanguage = 1;
 int vRememberCode = 1;
 int vTempOffOpenKey = 0;
 
@@ -51,9 +50,7 @@ int vShowOnStartUp = 0;
 int vRunWithWindows = 1;
 
 int vSupportMetroApp = 1;
-int vCreateDesktopShortcut = 0;
 int vRunAsAdmin = 0;
-int vCheckNewVersion = 0;
 int vFixChromiumBrowser = 0;
 int vRestoreClipboard = 1;
 vector<string> vChromiumApps = {
@@ -200,9 +197,10 @@ void AppDelegate::onConvertTool() {
 void AppDelegate::onQuickConvert() {
 	if (OpenKeyHelper::quickConvert()) {
 		if (!convertToolDontAlertWhenCompleted) {
-			TCHAR msg[256];
-			LoadString(hInstance, IDS_STRING_CONVERT_COMPLETED, msg, 256);
-			MessageBox(NULL, msg, _T("AthKey"), MB_OK);
+			WCHAR msg[256] = { 0 };
+			if (LoadStringW(hInstance, IDS_STRING_CONVERT_COMPLETED, msg, 256) > 0) {
+				SystemTrayHelper::showBalloon(msg, L"AthKey");
+			}
 		}
 	}
 }

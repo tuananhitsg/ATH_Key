@@ -37,6 +37,7 @@ constexpr UINT kRestartFallbackMs = 4500;
 constexpr int kPrefetchStateRequestId = -1;
 constexpr wchar_t kDataDirName[] = L"AthKey";
 constexpr wchar_t kLegacyDataDirName[] = L"OpenKey";
+constexpr wchar_t kWebView2DownloadUrl[] = L"https://developer.microsoft.com/en-us/microsoft-edge/webview2/";
 #ifdef _WIN64
 constexpr wchar_t kCoreExeName[] = L"AthKey.exe";
 #else
@@ -55,6 +56,7 @@ HICON gIconEnBig = nullptr;
 bool gIsVietnamese = true;
 bool gHasAppliedLangIcon = false;
 bool gIsWindowRevealed = false;
+bool gHasWebViewInitFailed = false;
 bool gUiReadyReceived = false;
 bool gHasPrefetchedState = false;
 bool gIsRestartTransition = false;
@@ -258,7 +260,7 @@ void syncIconPrefsFromConfig(HWND hwnd, const nlohmann::json& cfg) {
 }
 
 void revealMainWindow() {
-    if (!gMainWnd || gIsWindowRevealed) {
+    if (!gMainWnd || gIsWindowRevealed || gHasWebViewInitFailed) {
         return;
     }
     gIsWindowRevealed = true;
@@ -266,6 +268,51 @@ void revealMainWindow() {
     ShowWindow(gMainWnd, SW_SHOW);
     UpdateWindow(gMainWnd);
     SetForegroundWindow(gMainWnd);
+}
+
+void handleWebViewInitFailed(HRESULT hr) {
+    gHasWebViewInitFailed = true;
+    if (gMainWnd) {
+        KillTimer(gMainWnd, kRevealFallbackTimerId);
+    }
+
+    bool isMissingRuntime =
+        hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ||
+        hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND) ||
+        hr == REGDB_E_CLASSNOTREG;
+
+    std::wstring prompt;
+    if (isMissingRuntime) {
+        prompt =
+            L"Không tìm thấy Microsoft Edge WebView2 Runtime trên máy tính.\n\n"
+            L"Bảng điều khiển AthKey cần thành phần này để hiển thị giao diện "
+            L"(bộ gõ tiếng Việt ở khay hệ thống vẫn hoạt động bình thường).\n\n"
+            L"Bạn có muốn mở trang tải WebView2 Runtime chính thức từ Microsoft không?";
+    } else {
+        wchar_t codeBuf[32] = { 0 };
+        swprintf_s(codeBuf, L"0x%08X", static_cast<unsigned int>(hr));
+        prompt =
+            L"Không thể khởi tạo giao diện cài đặt AthKey (mã lỗi: " + std::wstring(codeBuf) + L").\n\n"
+            L"Máy tính cần Microsoft Edge WebView2 Runtime hoạt động bình thường để mở bảng điều khiển "
+            L"(bộ gõ tiếng Việt ở khay hệ thống vẫn tiếp tục chạy).\n\n"
+            L"Bạn có muốn mở trang tải WebView2 Runtime chính thức từ Microsoft không?";
+    }
+
+    int choice = MessageBoxW(
+        nullptr,
+        prompt.c_str(),
+        L"AthKey — Cần cài đặt WebView2 Runtime",
+        MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND
+    );
+    if (choice == IDYES) {
+        ShellExecuteW(nullptr, L"open", kWebView2DownloadUrl, nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    if (gMainWnd) {
+        PostMessageW(gMainWnd, WM_CLOSE, 0, 0);
+    } else {
+        PostQuitMessage(0);
+    }
 }
 
 void beginRestartTransition(HWND hwnd) {
@@ -961,7 +1008,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     SetTimer(gMainWnd, kRevealFallbackTimerId, kRevealFallbackMs, nullptr);
     ensureCoreRunning(exeDir);
     gIpcClient.start(gMainWnd);
-    gWebViewHost.init(gMainWnd, options, handleWebMessage, revealMainWindow);
+    gWebViewHost.init(gMainWnd, options, handleWebMessage, revealMainWindow, handleWebViewInitFailed);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {

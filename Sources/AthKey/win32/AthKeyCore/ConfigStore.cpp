@@ -593,15 +593,15 @@ void ConfigStore::applyToGlobals() {
 
     bool isRunWithWindows = vRunWithWindows != 0;
     bool isRunAsAdmin = vRunAsAdmin != 0;
-    bool shouldUpdateStartup = hasAppliedStartup
-        ? (lastRunWithWindows != isRunWithWindows || lastRunAsAdmin != isRunAsAdmin)
-        : isRunWithWindows;
-    if (shouldUpdateStartup) {
-        OpenKeyHelper::registerRunOnStartup(vRunWithWindows);
-    }
+    bool shouldUpdateStartup = !hasAppliedStartup ||
+        lastRunWithWindows != isRunWithWindows ||
+        lastRunAsAdmin != isRunAsAdmin;
     hasAppliedStartup = true;
     lastRunWithWindows = isRunWithWindows;
     lastRunAsAdmin = isRunAsAdmin;
+    if (shouldUpdateStartup) {
+        enqueueStartupSync(isRunWithWindows, isRunAsAdmin);
+    }
 }
 
 void ConfigStore::applyMacrosToEngine() {
@@ -732,11 +732,32 @@ void ConfigStore::enqueueConfigSnapshot(std::wstring targetPath, std::string sna
     atomicWriteFile(targetPath, snapshot);
 }
 
+void ConfigStore::enqueueStartupSync(bool shouldRunWithWindows, bool shouldRunAsAdmin) {
+    {
+        std::lock_guard<std::mutex> lock(writerMutex);
+        if (!isWriterStopping) {
+            if (!writerThread.joinable()) {
+                writerThread = std::thread(&ConfigStore::runWriterLoop, this);
+            }
+            hasPendingStartupSync = true;
+            pendingStartupRunWithWindows = shouldRunWithWindows;
+            pendingStartupRunAsAdmin = shouldRunAsAdmin;
+            ++queuedGeneration;
+            writerWakeCv.notify_one();
+            return;
+        }
+    }
+    OpenKeyHelper::syncRunOnStartup(shouldRunWithWindows, shouldRunAsAdmin);
+}
+
 void ConfigStore::runWriterLoop() {
     while (true) {
         uint64_t targetGen = 0;
         std::wstring targetPath;
         std::string snapshot;
+        bool shouldSyncStartup = false;
+        bool targetRunWithWindows = false;
+        bool targetRunAsAdmin = false;
         {
             std::unique_lock<std::mutex> lock(writerMutex);
             writerWakeCv.wait(lock, [this]() {
@@ -749,9 +770,18 @@ void ConfigStore::runWriterLoop() {
             targetPath = pendingWritePath;
             snapshot = std::move(pendingSnapshot);
             pendingSnapshot.clear();
+            shouldSyncStartup = hasPendingStartupSync;
+            targetRunWithWindows = pendingStartupRunWithWindows;
+            targetRunAsAdmin = pendingStartupRunAsAdmin;
+            hasPendingStartupSync = false;
         }
 
-        atomicWriteFile(targetPath, snapshot);
+        if (!snapshot.empty() && !targetPath.empty()) {
+            atomicWriteFile(targetPath, snapshot);
+        }
+        if (shouldSyncStartup) {
+            OpenKeyHelper::syncRunOnStartup(targetRunWithWindows, targetRunAsAdmin);
+        }
 
         {
             std::lock_guard<std::mutex> lock(writerMutex);

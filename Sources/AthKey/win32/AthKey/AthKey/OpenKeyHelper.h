@@ -16,19 +16,11 @@ redistribute your new version, it MUST be open source.
 
 extern int CF_RTF;
 extern int CF_HTML;
-extern int CF_OPENKEY;
 
 class OpenKeyHelper {
-private:
-	static void openKey();
 public:
-	static void setRegInt(LPCTSTR key, const int& val);
-	static int getRegInt(LPCTSTR key, const int& defaultValue);
-
-	static void setRegBinary(LPCTSTR key, const BYTE* pData, const int& size);
-	static BYTE* getRegBinary(LPCTSTR key, DWORD& outSize);
-
 	static void registerRunOnStartup(const int& val);
+	static bool syncRunOnStartup(bool shouldRunWithWindows, bool shouldRunAsAdmin);
 
 	static LPTSTR getExecutePath();
 

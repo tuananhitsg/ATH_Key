@@ -25,7 +25,8 @@ public:
         HWND hostWnd,
         const WebViewOptions& options,
         std::function<void(const std::string&)> onMessage,
-        std::function<void()> onReadyFallback
+        std::function<void()> onReadyFallback,
+        std::function<void(HRESULT)> onInitFailed = nullptr
     );
     void resize(const RECT& bounds);
     void setVisible(bool isVisible);
@@ -39,14 +40,17 @@ private:
     std::wstring buildStartUrl() const;
     void applyBackgroundColor();
     void configureWebView();
+    void notifyInitFailed(HRESULT hr);
 
     HWND hostWnd = nullptr;
     WebViewOptions options;
     std::function<void(const std::string&)> messageHandler;
     std::function<void()> readyHandler;
+    std::function<void(HRESULT)> initFailedHandler;
     std::string initialStateJson;
     bool hasInjectedInitialState = false;
     bool hasStartedNavigation = false;
+    bool hasNotifiedInitFailure = false;
 
     ICoreWebView2Environment* environment = nullptr;
     ICoreWebView2Controller* controller = nullptr;

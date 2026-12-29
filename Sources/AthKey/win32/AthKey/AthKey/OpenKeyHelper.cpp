@@ -13,13 +13,14 @@ redistribute your new version, it MUST be open source.
 -----------------------------------------------------------*/
 #include "OpenKeyHelper.h"
 #include <stdarg.h>
+#include <ole2.h>
+#include <taskschd.h>
+#include <wrl/client.h>
 
 #pragma comment(lib, "version.lib")
+#pragma comment(lib, "taskschd.lib")
+#pragma comment(lib, "oleaut32.lib")
 
-static BYTE* _regData = 0;
-
-static LPCTSTR sk = TEXT("SOFTWARE\\TuyenMai\\OpenKey");
-static HKEY hKey;
 static LPCTSTR _runOnStartupKeyPath = _T("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 static TCHAR _executePath[MAX_PATH];
 static bool _hasGetPath = false;
@@ -34,123 +35,505 @@ static string _unknownProgram = "UnknownProgram";
 
 int CF_RTF = RegisterClipboardFormat(_T("Rich Text Format"));
 int CF_HTML = RegisterClipboardFormat(_T("HTML Format"));
-int CF_OPENKEY = RegisterClipboardFormat(_T("OpenKey Format"));
 
-void OpenKeyHelper::openKey() {
-	LONG nError = RegOpenKeyEx(HKEY_CURRENT_USER, sk, NULL, KEY_ALL_ACCESS, &hKey);
-	if (nError == ERROR_FILE_NOT_FOUND) 	{
-		nError = RegCreateKeyEx(HKEY_CURRENT_USER, sk, NULL, NULL, REG_OPTION_NON_VOLATILE, KEY_CREATE_SUB_KEY, NULL, &hKey, NULL);
+namespace {
+
+class ScopedBstr {
+public:
+	explicit ScopedBstr(const wchar_t* text = nullptr)
+		: raw(text != nullptr ? SysAllocString(text) : nullptr) {}
+
+	~ScopedBstr() {
+		if (raw != nullptr) {
+			SysFreeString(raw);
+		}
 	}
-	if (nError) {
-		LOG(L"result %d\n", nError);
+
+	ScopedBstr(const ScopedBstr&) = delete;
+	ScopedBstr& operator=(const ScopedBstr&) = delete;
+
+	BSTR get() const {
+		return raw;
 	}
+
+	BSTR* address() {
+		if (raw != nullptr) {
+			SysFreeString(raw);
+			raw = nullptr;
+		}
+		return &raw;
+	}
+
+private:
+	BSTR raw = nullptr;
+};
+
+class ScopedComInit {
+public:
+	ScopedComInit() {
+		HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		shouldUninitialize = SUCCEEDED(hr);
+		isReady = SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
+	}
+
+	~ScopedComInit() {
+		if (shouldUninitialize) {
+			CoUninitialize();
+		}
+	}
+
+	ScopedComInit(const ScopedComInit&) = delete;
+	ScopedComInit& operator=(const ScopedComInit&) = delete;
+
+	bool ready() const {
+		return isReady;
+	}
+
+private:
+	bool shouldUninitialize = false;
+	bool isReady = false;
+};
+
+std::wstring stripOuterQuotes(std::wstring text) {
+	if (text.size() >= 2 && text.front() == L'"' && text.back() == L'"') {
+		return text.substr(1, text.size() - 2);
+	}
+	return text;
 }
 
-void OpenKeyHelper::setRegInt(LPCTSTR key, const int & val) {
-	openKey();
-	RegSetValueEx(hKey, key, 0, REG_DWORD, (LPBYTE)&val, sizeof(val));
-	RegCloseKey(hKey);
-}
-
-int OpenKeyHelper::getRegInt(LPCTSTR key, const int & defaultValue) {
-	openKey();
-	int val = defaultValue;
-	DWORD size = sizeof(val);
-	if (ERROR_SUCCESS != RegQueryValueEx(hKey, key, 0, 0, (LPBYTE)&val, &size)) {
-		val = defaultValue;
+std::wstring queryCurrentAccountName() {
+	HANDLE token = nullptr;
+	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+		return L"";
 	}
-	RegCloseKey(hKey);
-	return val;
-}
-
-void OpenKeyHelper::setRegBinary(LPCTSTR key, const BYTE * pData, const int & size) {
-	openKey();
-	RegSetValueEx(hKey, key, 0, REG_BINARY, pData, size);
-	RegCloseKey(hKey);
-}
-
-BYTE * OpenKeyHelper::getRegBinary(LPCTSTR key, DWORD& outSize) {
-	openKey();
-	if (_regData) {
-		delete[] _regData;
-		_regData = NULL;
+	DWORD tokenLen = 0;
+	GetTokenInformation(token, TokenUser, nullptr, 0, &tokenLen);
+	if (tokenLen == 0) {
+		CloseHandle(token);
+		return L"";
 	}
-	DWORD size = 0;
-	RegQueryValueEx(hKey, key, 0, 0, 0, &size);
-	_regData = new BYTE[size];
-	if (ERROR_SUCCESS != RegQueryValueEx(hKey, key, 0, 0, _regData, &size)) {
-		delete[] _regData;
-		_regData = NULL;
+	std::vector<BYTE> tokenBuf(tokenLen);
+	if (!GetTokenInformation(token, TokenUser, tokenBuf.data(), tokenLen, &tokenLen)) {
+		CloseHandle(token);
+		return L"";
 	}
-	outSize = size;
-	RegCloseKey(hKey);
-	return _regData;
+	CloseHandle(token);
+
+	auto* tokenUser = reinterpret_cast<TOKEN_USER*>(tokenBuf.data());
+	DWORD nameLen = 0;
+	DWORD domainLen = 0;
+	SID_NAME_USE sidUse = SidTypeUnknown;
+	LookupAccountSidW(nullptr, tokenUser->User.Sid, nullptr, &nameLen, nullptr, &domainLen, &sidUse);
+	if (nameLen == 0) {
+		return L"";
+	}
+	std::wstring name(nameLen, L'\0');
+	std::wstring domain(domainLen, L'\0');
+	if (!LookupAccountSidW(
+			nullptr,
+			tokenUser->User.Sid,
+			&name[0],
+			&nameLen,
+			domainLen > 0 ? &domain[0] : nullptr,
+			&domainLen,
+			&sidUse)) {
+		return L"";
+	}
+	name.resize(nameLen);
+	domain.resize(domainLen);
+	if (!domain.empty()) {
+		return domain + L"\\" + name;
+	}
+	return name;
 }
 
-static bool hasCleanedLegacyStartupTask = false;
-static bool hasRegisteredAdminTask = false;
-
-static void runHiddenProcess(std::wstring cmdLine) {
-	STARTUPINFOW si{};
-	si.cb = sizeof(si);
-	si.dwFlags = STARTF_USESHOWWINDOW;
-	si.wShowWindow = SW_HIDE;
-	PROCESS_INFORMATION pi{};
-	if (CreateProcessW(nullptr, cmdLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-		CloseHandle(pi.hThread);
-		CloseHandle(pi.hProcess);
+HRESULT openRootTaskFolder(
+	Microsoft::WRL::ComPtr<ITaskService>& outService,
+	Microsoft::WRL::ComPtr<ITaskFolder>& outRootFolder
+) {
+	HRESULT hr = CoCreateInstance(
+		CLSID_TaskScheduler,
+		nullptr,
+		CLSCTX_INPROC_SERVER,
+		IID_PPV_ARGS(&outService)
+	);
+	if (FAILED(hr) || !outService) {
+		return FAILED(hr) ? hr : E_FAIL;
 	}
+	VARIANT emptyVar;
+	VariantInit(&emptyVar);
+	hr = outService->Connect(emptyVar, emptyVar, emptyVar, emptyVar);
+	if (FAILED(hr)) {
+		return hr;
+	}
+	ScopedBstr rootPath(L"\\");
+	hr = outService->GetFolder(rootPath.get(), &outRootFolder);
+	if (FAILED(hr) || !outRootFolder) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	return S_OK;
 }
 
-static void deleteRunValueIfPresent(HKEY runKey, LPCWSTR valueName) {
+bool hasScheduledTask(ITaskFolder* folder, const wchar_t* taskName) {
+	if (folder == nullptr || taskName == nullptr) {
+		return false;
+	}
+	ScopedBstr name(taskName);
+	Microsoft::WRL::ComPtr<IRegisteredTask> task;
+	return SUCCEEDED(folder->GetTask(name.get(), &task)) && task != nullptr;
+}
+
+HRESULT deleteScheduledTaskIfPresent(ITaskFolder* folder, const wchar_t* taskName) {
+	if (!hasScheduledTask(folder, taskName)) {
+		return S_OK;
+	}
+	ScopedBstr name(taskName);
+	return folder->DeleteTask(name.get(), 0);
+}
+
+bool isAdminStartupTaskUpToDate(
+	ITaskFolder* folder,
+	const wchar_t* taskName,
+	const std::wstring& exePath,
+	const wchar_t* expectedArgs
+) {
+	if (folder == nullptr || taskName == nullptr) {
+		return false;
+	}
+	ScopedBstr name(taskName);
+	Microsoft::WRL::ComPtr<IRegisteredTask> registeredTask;
+	if (FAILED(folder->GetTask(name.get(), &registeredTask)) || !registeredTask) {
+		return false;
+	}
+
+	VARIANT_BOOL isEnabled = VARIANT_FALSE;
+	if (FAILED(registeredTask->get_Enabled(&isEnabled)) || isEnabled == VARIANT_FALSE) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<ITaskDefinition> taskDef;
+	if (FAILED(registeredTask->get_Definition(&taskDef)) || !taskDef) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<IPrincipal> principal;
+	if (FAILED(taskDef->get_Principal(&principal)) || !principal) {
+		return false;
+	}
+	TASK_RUNLEVEL_TYPE runLevel = TASK_RUNLEVEL_LUA;
+	if (FAILED(principal->get_RunLevel(&runLevel)) || runLevel != TASK_RUNLEVEL_HIGHEST) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<ITaskSettings> settings;
+	if (FAILED(taskDef->get_Settings(&settings)) || !settings) {
+		return false;
+	}
+	VARIANT_BOOL disallowOnBatteries = VARIANT_TRUE;
+	VARIANT_BOOL stopOnBatteries = VARIANT_TRUE;
+	ScopedBstr timeLimit;
+	if (FAILED(settings->get_DisallowStartIfOnBatteries(&disallowOnBatteries)) ||
+		disallowOnBatteries != VARIANT_FALSE ||
+		FAILED(settings->get_StopIfGoingOnBatteries(&stopOnBatteries)) ||
+		stopOnBatteries != VARIANT_FALSE ||
+		FAILED(settings->get_ExecutionTimeLimit(timeLimit.address())) ||
+		timeLimit.get() == nullptr ||
+		_wcsicmp(timeLimit.get(), L"PT0S") != 0) {
+		return false;
+	}
+
+	Microsoft::WRL::ComPtr<IActionCollection> actions;
+	if (FAILED(taskDef->get_Actions(&actions)) || !actions) {
+		return false;
+	}
+	LONG actionCount = 0;
+	if (FAILED(actions->get_Count(&actionCount)) || actionCount != 1) {
+		return false;
+	}
+	Microsoft::WRL::ComPtr<IAction> action;
+	if (FAILED(actions->get_Item(1, &action)) || !action) {
+		return false;
+	}
+	Microsoft::WRL::ComPtr<IExecAction> execAction;
+	if (FAILED(action.As(&execAction)) || !execAction) {
+		return false;
+	}
+
+	ScopedBstr currentPath;
+	ScopedBstr currentArgs;
+	if (FAILED(execAction->get_Path(currentPath.address())) || currentPath.get() == nullptr) {
+		return false;
+	}
+	std::wstring normalizedPath = stripOuterQuotes(currentPath.get());
+	if (_wcsicmp(normalizedPath.c_str(), exePath.c_str()) != 0) {
+		return false;
+	}
+	execAction->get_Arguments(currentArgs.address());
+	const wchar_t* actualArgs = currentArgs.get() != nullptr ? currentArgs.get() : L"";
+	return wcscmp(actualArgs, expectedArgs != nullptr ? expectedArgs : L"") == 0;
+}
+
+HRESULT upsertAdminStartupTask(
+	ITaskService* service,
+	ITaskFolder* folder,
+	const wchar_t* taskName,
+	const std::wstring& exePath,
+	const wchar_t* args
+) {
+	if (service == nullptr || folder == nullptr || taskName == nullptr || exePath.empty()) {
+		return E_INVALIDARG;
+	}
+	if (isAdminStartupTaskUpToDate(folder, taskName, exePath, args)) {
+		return S_OK;
+	}
+
+	Microsoft::WRL::ComPtr<ITaskDefinition> taskDef;
+	HRESULT hr = service->NewTask(0, &taskDef);
+	if (FAILED(hr) || !taskDef) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+
+	Microsoft::WRL::ComPtr<IRegistrationInfo> regInfo;
+	if (SUCCEEDED(taskDef->get_RegistrationInfo(&regInfo)) && regInfo) {
+		ScopedBstr author(L"AthKey");
+		regInfo->put_Author(author.get());
+	}
+
+	Microsoft::WRL::ComPtr<IPrincipal> principal;
+	hr = taskDef->get_Principal(&principal);
+	if (FAILED(hr) || !principal) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
+	hr = principal->put_RunLevel(TASK_RUNLEVEL_HIGHEST);
+	if (FAILED(hr)) {
+		return hr;
+	}
+
+	Microsoft::WRL::ComPtr<ITaskSettings> settings;
+	hr = taskDef->get_Settings(&settings);
+	if (FAILED(hr) || !settings) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	ScopedBstr unlimitedDuration(L"PT0S");
+	settings->put_Enabled(VARIANT_TRUE);
+	settings->put_StartWhenAvailable(VARIANT_TRUE);
+	settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
+	settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
+	settings->put_ExecutionTimeLimit(unlimitedDuration.get());
+	settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
+	settings->put_AllowDemandStart(VARIANT_TRUE);
+
+	Microsoft::WRL::ComPtr<ITriggerCollection> triggers;
+	hr = taskDef->get_Triggers(&triggers);
+	if (FAILED(hr) || !triggers) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	Microsoft::WRL::ComPtr<ITrigger> trigger;
+	hr = triggers->Create(TASK_TRIGGER_LOGON, &trigger);
+	if (FAILED(hr) || !trigger) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	Microsoft::WRL::ComPtr<ILogonTrigger> logonTrigger;
+	hr = trigger.As(&logonTrigger);
+	if (FAILED(hr) || !logonTrigger) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	logonTrigger->put_Enabled(VARIANT_TRUE);
+	std::wstring accountName = queryCurrentAccountName();
+	if (!accountName.empty()) {
+		ScopedBstr userBstr(accountName.c_str());
+		logonTrigger->put_UserId(userBstr.get());
+	}
+
+	Microsoft::WRL::ComPtr<IActionCollection> actions;
+	hr = taskDef->get_Actions(&actions);
+	if (FAILED(hr) || !actions) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	Microsoft::WRL::ComPtr<IAction> action;
+	hr = actions->Create(TASK_ACTION_EXEC, &action);
+	if (FAILED(hr) || !action) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+	Microsoft::WRL::ComPtr<IExecAction> execAction;
+	hr = action.As(&execAction);
+	if (FAILED(hr) || !execAction) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+
+	std::wstring quotedPath = L"\"" + exePath + L"\"";
+	ScopedBstr pathBstr(quotedPath.c_str());
+	hr = execAction->put_Path(pathBstr.get());
+	if (FAILED(hr)) {
+		return hr;
+	}
+	if (args != nullptr && args[0] != L'\0') {
+		ScopedBstr argsBstr(args);
+		hr = execAction->put_Arguments(argsBstr.get());
+		if (FAILED(hr)) {
+			return hr;
+		}
+	}
+	size_t slashPos = exePath.find_last_of(L"\\/");
+	if (slashPos != std::wstring::npos) {
+		std::wstring exeDir = exePath.substr(0, slashPos);
+		ScopedBstr workDirBstr(exeDir.c_str());
+		execAction->put_WorkingDirectory(workDirBstr.get());
+	}
+
+	VARIANT emptyVar;
+	VariantInit(&emptyVar);
+	ScopedBstr nameBstr(taskName);
+	Microsoft::WRL::ComPtr<IRegisteredTask> registeredTask;
+	hr = folder->RegisterTaskDefinition(
+		nameBstr.get(),
+		taskDef.Get(),
+		TASK_CREATE_OR_UPDATE,
+		emptyVar,
+		emptyVar,
+		TASK_LOGON_INTERACTIVE_TOKEN,
+		emptyVar,
+		&registeredTask
+	);
+	if (FAILED(hr) && !accountName.empty()) {
+		logonTrigger->put_UserId(nullptr);
+		registeredTask.Reset();
+		hr = folder->RegisterTaskDefinition(
+			nameBstr.get(),
+			taskDef.Get(),
+			TASK_CREATE_OR_UPDATE,
+			emptyVar,
+			emptyVar,
+			TASK_LOGON_INTERACTIVE_TOKEN,
+			emptyVar,
+			&registeredTask
+		);
+	}
+	return hr;
+}
+
+void deleteRunValueIfPresent(HKEY runKey, LPCWSTR valueName) {
 	DWORD type = 0;
 	if (RegQueryValueExW(runKey, valueName, nullptr, &type, nullptr, nullptr) == ERROR_SUCCESS) {
 		RegDeleteValueW(runKey, valueName);
 	}
 }
 
-void OpenKeyHelper::registerRunOnStartup(const int& val) {
-	HKEY runKey = nullptr;
-	bool hasRunKey = RegOpenKeyExW(HKEY_CURRENT_USER, _runOnStartupKeyPath, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &runKey) == ERROR_SUCCESS;
-
-	if (val) {
-		if (vRunAsAdmin) {
-			if (hasRunKey) {
-				deleteRunValueIfPresent(runKey, L"AthKey");
-				deleteRunValueIfPresent(runKey, L"OpenKey");
-				RegCloseKey(runKey);
+bool ensureRunValue(HKEY runKey, LPCWSTR valueName, const std::wstring& expectedCmd) {
+	DWORD type = 0;
+	DWORD byteLen = 0;
+	if (RegQueryValueExW(runKey, valueName, nullptr, &type, nullptr, &byteLen) == ERROR_SUCCESS &&
+		type == REG_SZ &&
+		byteLen >= sizeof(wchar_t)) {
+		std::vector<wchar_t> currentBuf(byteLen / sizeof(wchar_t) + 1, L'\0');
+		DWORD readBytes = byteLen;
+		if (RegQueryValueExW(runKey, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(currentBuf.data()), &readBytes) == ERROR_SUCCESS) {
+			if (wcscmp(currentBuf.data(), expectedCmd.c_str()) == 0) {
+				return true;
 			}
-			std::wstring cmd = L"schtasks /create /sc onlogon /tn AthKey /rl highest /tr \"\\\"" + getFullPath() + L"\\\" --silent\" /f";
-			runHiddenProcess(std::move(cmd));
-			hasRegisteredAdminTask = true;
-			if (!hasCleanedLegacyStartupTask) {
-				runHiddenProcess(L"schtasks /delete /tn OpenKey /f");
-				hasCleanedLegacyStartupTask = true;
+		}
+	}
+	DWORD writeBytes = static_cast<DWORD>((expectedCmd.size() + 1) * sizeof(wchar_t));
+	return RegSetValueExW(
+		runKey,
+		valueName,
+		0,
+		REG_SZ,
+		reinterpret_cast<const BYTE*>(expectedCmd.c_str()),
+		writeBytes
+	) == ERROR_SUCCESS;
+}
+
+}
+
+bool OpenKeyHelper::syncRunOnStartup(bool shouldRunWithWindows, bool shouldRunAsAdmin) {
+	std::wstring exePath = getFullPath();
+	std::wstring runCmd = L"\"" + exePath + L"\" --silent";
+
+	HKEY runKey = nullptr;
+	bool hasRunKey = RegOpenKeyExW(
+		HKEY_CURRENT_USER,
+		_runOnStartupKeyPath,
+		0,
+		KEY_SET_VALUE | KEY_QUERY_VALUE,
+		&runKey
+	) == ERROR_SUCCESS;
+
+	ScopedComInit comInit;
+	Microsoft::WRL::ComPtr<ITaskService> taskService;
+	Microsoft::WRL::ComPtr<ITaskFolder> rootFolder;
+	bool hasTaskFolder = comInit.ready() && SUCCEEDED(openRootTaskFolder(taskService, rootFolder));
+
+	if (hasTaskFolder) {
+		deleteScheduledTaskIfPresent(rootFolder.Get(), L"OpenKey");
+	}
+	if (hasRunKey) {
+		deleteRunValueIfPresent(runKey, L"OpenKey");
+	}
+
+	bool isSynced = true;
+	if (!shouldRunWithWindows) {
+		if (hasRunKey) {
+			deleteRunValueIfPresent(runKey, L"AthKey");
+		}
+		if (hasTaskFolder) {
+			if (FAILED(deleteScheduledTaskIfPresent(rootFolder.Get(), L"AthKey"))) {
+				isSynced = false;
 			}
 		} else {
-			if (hasRunKey) {
-				std::wstring cmd = L"\"" + getFullPath() + L"\" --silent";
-				DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
-				RegSetValueExW(runKey, L"AthKey", 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes);
-				deleteRunValueIfPresent(runKey, L"OpenKey");
-				RegCloseKey(runKey);
+			isSynced = false;
+		}
+	} else if (shouldRunAsAdmin) {
+		bool hasAdminTask = false;
+		if (hasTaskFolder) {
+			HRESULT hr = upsertAdminStartupTask(
+				taskService.Get(),
+				rootFolder.Get(),
+				L"AthKey",
+				exePath,
+				L"--silent"
+			);
+			if (SUCCEEDED(hr)) {
+				hasAdminTask = true;
+			} else {
+				hasAdminTask = hasScheduledTask(rootFolder.Get(), L"AthKey");
+				isSynced = false;
 			}
-			if (hasRegisteredAdminTask) {
-				runHiddenProcess(L"schtasks /delete /tn AthKey /f");
-				hasRegisteredAdminTask = false;
+		} else {
+			isSynced = false;
+		}
+
+		if (hasRunKey) {
+			if (hasAdminTask) {
+				deleteRunValueIfPresent(runKey, L"AthKey");
+			} else {
+				ensureRunValue(runKey, L"AthKey", runCmd);
 			}
 		}
 	} else {
 		if (hasRunKey) {
-			deleteRunValueIfPresent(runKey, L"AthKey");
-			deleteRunValueIfPresent(runKey, L"OpenKey");
-			RegCloseKey(runKey);
+			if (!ensureRunValue(runKey, L"AthKey", runCmd)) {
+				isSynced = false;
+			}
+		} else {
+			isSynced = false;
 		}
-		runHiddenProcess(L"schtasks /delete /tn AthKey /f");
-		runHiddenProcess(L"schtasks /delete /tn OpenKey /f");
-		hasRegisteredAdminTask = false;
-		hasCleanedLegacyStartupTask = true;
+		if (hasTaskFolder) {
+			if (FAILED(deleteScheduledTaskIfPresent(rootFolder.Get(), L"AthKey"))) {
+				isSynced = false;
+			}
+		}
 	}
+
+	if (hasRunKey) {
+		RegCloseKey(runKey);
+	}
+	return isSynced;
+}
+
+void OpenKeyHelper::registerRunOnStartup(const int& val) {
+	syncRunOnStartup(val != 0, vRunAsAdmin != 0);
 }
 
 LPTSTR OpenKeyHelper::getExecutePath() {

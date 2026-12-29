@@ -61,6 +61,7 @@ private:
     void commitDeferredSaveAsync();
     void enqueueCurrentConfigSnapshot();
     void enqueueConfigSnapshot(std::wstring targetPath, std::string snapshot);
+    void enqueueStartupSync(bool shouldRunWithWindows, bool shouldRunAsAdmin);
     void runWriterLoop();
 
     openkey::AppConfig config;
@@ -85,6 +86,9 @@ private:
     std::thread writerThread;
     std::wstring pendingWritePath;
     std::string pendingSnapshot;
+    bool hasPendingStartupSync = false;
+    bool pendingStartupRunWithWindows = false;
+    bool pendingStartupRunAsAdmin = false;
     uint64_t queuedGeneration = 0;
     uint64_t completedGeneration = 0;
     bool isWriterStopping = false;

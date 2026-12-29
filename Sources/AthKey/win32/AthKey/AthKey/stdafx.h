@@ -54,7 +54,6 @@ extern wchar_t _logBuffer[1024];
 					OutputDebugString(_logBuffer);
 
 #define APP_SET_DATA(KEY, VAL) do { KEY = VAL; ConfigStore::getInstance().syncFromGlobalsAndSave(); } while (0)
-#define APP_GET_DATA(KEY, DEFAULT_VAL) KEY = OpenKeyHelper::getRegInt(_T(#KEY), DEFAULT_VAL)
 
 #define APP_CLASS _T("OpenKeyVietnameseInputMethod")
 
@@ -81,11 +80,8 @@ extern int vUseGrayIcon;
 extern int vShowOnStartUp;
 extern int vRunWithWindows;
 extern int vSupportMetroApp;
-extern int vCreateDesktopShortcut;
 extern int vRunAsAdmin;
-extern int vCheckNewVersion;
 extern int vRememberCode;
-extern int vOtherLanguage;
 extern int vTempOffOpenKey;
 extern int vFixChromiumBrowser;
 extern int vRestoreClipboard;

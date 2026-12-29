@@ -100,6 +100,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 	case WM_USER+2019:
 		AppDelegate::getInstance()->onControlPanel();
 		break;
+	case kMsgTrayQuickConvert:
+		AppDelegate::getInstance()->onQuickConvert();
+		return 0;
 	case kMsgIpcCommand:
 		IpcServer::getInstance().handleCommandOnMainThread(lParam);
 		return 0;
@@ -599,6 +602,19 @@ void CALLBACK SystemTrayHelper::WaitToCreateFakeWindow(HWND hwnd, UINT uMsg, UIN
 
 void SystemTrayHelper::createSystemTrayIcon(const HINSTANCE& hIns) {
 	_createSystemTrayIcon(hIns);
+}
+
+void SystemTrayHelper::showBalloon(LPCWSTR msg, LPCWSTR title) {
+	if (trayWindow == nullptr || msg == nullptr || msg[0] == L'\0') {
+		return;
+	}
+	NOTIFYICONDATAW balloonNid = nid;
+	balloonNid.cbSize = sizeof(NOTIFYICONDATAW);
+	balloonNid.uFlags = NIF_INFO;
+	balloonNid.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+	wcsncpy_s(balloonNid.szInfoTitle, title != nullptr ? title : L"AthKey", _TRUNCATE);
+	wcsncpy_s(balloonNid.szInfo, msg, _TRUNCATE);
+	Shell_NotifyIconW(NIM_MODIFY, &balloonNid);
 }
 
 void SystemTrayHelper::removeSystemTray() {
