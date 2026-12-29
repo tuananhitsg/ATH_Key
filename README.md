@@ -65,6 +65,7 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 - **Yêu cầu hệ thống:** Windows 10 hoặc Windows 11 (64-bit) có cài sẵn Microsoft Edge WebView2 Runtime (mặc định đã có trên Windows 11 và hầu hết máy Windows 10 cập nhật).
 - **Khởi chạy:** Giải nén gói phát hành và mở `AthKey.exe`.
   - **Nhấp chuột trái** vào biểu tượng dưới khay hệ thống (System Tray) để chuyển nhanh `V` / `E`.
+  - **Nhấp đúp chuột trái** vào biểu tượng để mở nhanh **Bảng điều khiển**.
   - **Nhấp chuột phải** vào biểu tượng để mở **Bảng điều khiển** hoặc thoát bộ gõ.
 - **Phím tắt chuyển ngôn ngữ:** Mặc định là `Ctrl + Shift` (có thể đổi sang `Alt + Z` hoặc tổ hợp phím bất kỳ trong Bảng điều khiển).
 - **Gõ trong game / ứng dụng chạy quyền Admin:** Nếu cần gõ tiếng Việt trong các phần mềm khởi chạy với quyền Quản trị viên, hãy bật tùy chọn **Chạy với quyền Administrator** tại trang **Hệ thống**.
@@ -89,7 +90,7 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 
 | Thành phần | Vai trò kỹ thuật |
 | --- | --- |
-| `AthKey.exe` | Tiến trình nền Win32 thuần: quản lý low-level hooks (bàn phím, chuột, sự kiện cửa sổ), lõi xử lý tiếng Việt, `FloatingBadge` vẽ bằng GDI+ premultiplied ARGB, `ConfigStore`, `MediaStore`, `IpcServer` và `ProcessLauncher`. |
+| `AthKey.exe` | Tiến trình nền Win32 thuần: quản lý hook bàn phím (`WH_KEYBOARD_LL`), Raw Input chuột và sự kiện chuyển cửa sổ (`EVENT_SYSTEM_FOREGROUND`), lõi xử lý tiếng Việt, `FloatingBadge` vẽ bằng GDI+ premultiplied ARGB, `ConfigStore`, `MediaStore`, `IpcServer` và `ProcessLauncher`. |
 | `AthKeyUI.exe` | Ứng dụng host WebView2 hiển thị giao diện cấu hình viết bằng React 19, TypeScript và Vite. Đóng vai trò stateless client: chỉ đọc trạng thái và gửi yêu cầu cập nhật về tiến trình nền. |
 | Named Pipe IPC | Giao tiếp hai chiều theo chuẩn JSON-Lines trên Named Pipe gắn với SID của người dùng hiện tại, bảo vệ bằng DACL riêng và chạy trên worker thread tách biệt khỏi luồng xử lý phím (Hook Thread). |
 

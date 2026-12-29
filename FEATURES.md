@@ -226,7 +226,7 @@ Tài liệu này tổng hợp đầy đủ các chức năng hiện có trong b�
 
 ### Kiến trúc vận hành 2 tiến trình
 - **Tách rời bộ gõ nền và giao diện:**
-  - `AthKey.exe` chạy nền siêu nhẹ với Win32 thuần, đảm nhận low-level hooks bàn phím/chuột/cửa sổ mà không gánh bộ nhớ của giao diện.
+  - `AthKey.exe` chạy nền siêu nhẹ với Win32 thuần, đảm nhận hook bàn phím (`WH_KEYBOARD_LL`), Raw Input chuột và sự kiện chuyển cửa sổ (`EVENT_SYSTEM_FOREGROUND`) mà không gánh bộ nhớ của giao diện.
   - `AthKeyUI.exe` sử dụng WebView2 + React 19 chỉ khởi chạy khi người dùng mở Bảng điều khiển và giải phóng hoàn toàn RAM ngay khi đóng cửa sổ.
   - Nếu người dùng chạy trực tiếp `AthKeyUI.exe` khi bộ gõ nền chưa mở, giao diện sẽ tự động khởi chạy `AthKey.exe --silent` ở phía sau.
 - **Giao tiếp Named Pipe IPC bảo mật & Không chặn luồng gõ:**
