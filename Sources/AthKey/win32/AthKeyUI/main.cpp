@@ -693,7 +693,7 @@ std::wstring openNativeFileDialog(bool isSave, const std::wstring& defaultName, 
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = gMainWnd;
     if (filterKind == "audio") {
-        ofn.lpstrFilter = L"MP3 Files (*.mp3)\0*.mp3\0All Files (*.*)\0*.*\0";
+        ofn.lpstrFilter = L"Audio Files (*.mp3;*.wav;*.ogg)\0*.mp3;*.wav;*.ogg\0MP3 (*.mp3)\0*.mp3\0WAV (*.wav)\0*.wav\0OGG (*.ogg)\0*.ogg\0All Files (*.*)\0*.*\0";
         ofn.lpstrDefExt = L"mp3";
     } else if (filterKind == "image") {
         ofn.lpstrFilter = L"Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp)\0*.png;*.jpg;*.jpeg;*.webp;*.bmp\0All Files (*.*)\0*.*\0";

@@ -58,7 +58,7 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 - **Giao diện Fluent Design & Cá nhân hóa**
   - Bố cục 5 mục rõ ràng (**Bộ gõ**, **Ứng dụng**, **Gõ tắt**, **Chuyển mã**, **Hệ thống**), hỗ trợ giao diện Sáng / Tối / Theo hệ thống và 8 tông màu chủ đạo.
   - Tùy chỉnh ảnh nền cửa sổ cài đặt (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`): kéo thả chọn tâm hiển thị, điều chỉnh độ mờ, lớp phủ và độ trong suốt của thẻ nội dung.
-  - Tùy chỉnh âm báo riêng biệt khi bật tiếng Việt (`V`) và chuyển sang tiếng Anh (`E`) bằng tệp `.mp3`, kèm thanh điều chỉnh âm lượng độc lập.
+  - Tùy chỉnh âm báo riêng biệt khi bật tiếng Việt (`V`) và chuyển sang tiếng Anh (`E`) bằng tệp `.mp3`, `.wav` hoặc `.ogg` (giải mã sẵn trong RAM, phát qua WASAPI độ trễ thấp), kèm thanh điều chỉnh âm lượng độc lập.
 
 ## Bắt đầu nhanh & Sử dụng
 
@@ -95,7 +95,7 @@ Bộ gõ tiếng Việt dành cho Windows (x64), kế thừa lõi xử lý tiế
 | Named Pipe IPC | Giao tiếp hai chiều theo chuẩn JSON-Lines trên Named Pipe gắn với SID của người dùng hiện tại, bảo vệ bằng DACL riêng và chạy trên worker thread tách biệt khỏi luồng xử lý phím (Hook Thread). |
 
 Các nguyên tắc thiết kế cốt lõi:
-- **Không chặn luồng gõ phím (Zero I/O trên Hook Thread):** Mọi thao tác đọc/ghi đĩa, đồng bộ IPC và phát âm thanh `.mp3` đều được đẩy sang luồng nền hoặc debounce theo chu kỳ.
+- **Không chặn luồng gõ phím (Zero I/O trên Hook Thread):** Mọi thao tác đọc/ghi đĩa, đồng bộ IPC và giải mã/phát âm thanh tùy chỉnh (`.mp3`, `.wav`, `.ogg` qua WASAPI / `miniaudio`) đều được đẩy sang luồng nền hoặc debounce theo chu kỳ.
 - **Một đầu ghi duy nhất & Atomic Write:** Chỉ `AthKey.exe` chịu trách nhiệm lưu `config.json` và `macros.json` thông qua tệp tạm `.tmp` kết hợp `FlushFileBuffers` và `MoveFileExW`, ngăn lỗi hỏng cấu hình khi mất điện hoặc tắt máy đột ngột.
 - **Hạ quyền an toàn cho giao diện:** Khi `AthKey.exe` chạy ở quyền Administrator, `ProcessLauncher` tự động khởi tạo `AthKeyUI.exe` ở mức **Medium Integrity** để giữ nguyên cơ chế sandbox của WebView2 và tránh lỗi phân quyền khi mở hộp thoại chọn tệp.
 - **Kiểm chứng tệp tài nguyên:** `MediaStore` kiểm tra chữ ký định dạng thực tế (magic bytes) của tệp ảnh nền và tệp âm thanh trước khi nạp, ngăn chặn các tệp sai định dạng hoặc giả phần mở rộng.
@@ -112,7 +112,7 @@ AthKey/
 │       ├── AthKeyUI/               Host WebView2 (AthKeyUI.exe) và IpcClient
 │       ├── shared/                 Schema cấu hình, giao thức IPC, bộ dựng icon dùng chung
 │       ├── ui-web/                 Mã nguồn giao diện React 19 + TypeScript + Vite
-│       └── third_party/webview2/   Thư viện SDK WebView2
+│       └── third_party/            Thư viện SDK WebView2 và miniaudio (WASAPI + giải mã MP3/WAV/OGG)
 ├── assets/screenshots/             Hình ảnh và ảnh động minh họa giao diện
 ├── scripts/build-release.ps1       Script tự động hóa quy trình build và đóng gói
 └── LICENSE

@@ -9,7 +9,7 @@ Tài liệu này tổng hợp đầy đủ các chức năng hiện có trong b�
 | STT | Nhóm chức năng | Hạng mục chính |
 | :---: | --- | --- |
 | 1 | **Bộ gõ & Xử lý tiếng Việt** | 2 chế độ ngôn ngữ (`V`/`E`), 4 kiểu gõ, 5 bảng mã, 6 tùy chọn chính tả & dấu, 5 tiện ích gõ nhanh |
-| 2 | **Phím tắt & Âm báo** | Bộ ghi tổ hợp phím linh hoạt, âm báo riêng cho `V` và `E` (`.mp3`), điều chỉnh âm lượng & nghe thử |
+| 2 | **Phím tắt & Âm báo** | Bộ ghi tổ hợp phím linh hoạt, âm báo riêng cho `V` và `E` (`.mp3`/`.wav`/`.ogg`), điều chỉnh âm lượng & nghe thử |
 | 3 | **Biểu tượng nổi (Floating Badge)** | Huy hiệu `V`/`E` tại 5 vị trí (bám con trỏ gõ, trỏ chuột, góc màn hình), chỉnh thời gian hiện, ẩn toàn màn hình |
 | 4 | **Tự chuyển theo ứng dụng (Smart Switch)** | Tự nhớ ngôn ngữ `V`/`E` và bảng mã theo từng `.exe`, chọn từ ứng dụng đang mở hoặc thêm thủ công |
 | 5 | **Gõ tắt (Macros)** | Hỗ trợ gõ tắt nhiều dòng, tự khớp chữ hoa, gõ tắt trong chế độ tiếng Anh, nhập/xuất `.json` và `.txt` (UniKey) |
@@ -74,8 +74,8 @@ Tài liệu này tổng hợp đầy đủ các chức năng hiện có trong b�
 - **Bật / tắt âm báo** mỗi khi chuyển đổi chế độ gõ.
 - **Âm báo tùy chỉnh riêng biệt cho `V` và `E`:**
   - Thiết lập tệp âm thanh riêng khi **bật Tiếng Việt (`V`)** và khi **tắt Tiếng Việt (`E`)**.
-  - Hỗ trợ định dạng `.mp3` (dung lượng tối đa `5 MB`), có kiểm tra chữ ký tệp thực tế (magic bytes) để chặn tệp sai định dạng.
-- **Điều chỉnh âm lượng độc lập:** Thanh trượt âm lượng từ `0%` đến `100%` (bước `5%`), điều khiển âm lượng MCI trên luồng âm thanh nền đối với `.mp3` (không gây trễ luồng gõ phím).
+  - Hỗ trợ định dạng `.mp3`, `.wav`, `.ogg` (dung lượng tối đa `5 MB`), kiểm tra chữ ký tệp thực tế (magic bytes) và xác thực giải mã trước khi lưu để chặn tệp hỏng hoặc sai định dạng.
+- **Phát độ trễ thấp & Điều chỉnh âm lượng độc lập:** Giải mã sẵn bộ đệm PCM cho 2 âm báo `V` / `E` trong RAM (tự động nạp trước lúc khởi động) và phát qua WASAPI (`miniaudio`, tự nghỉ khi không phát), kết hợp thanh trượt âm lượng từ `0%` đến `100%` (bước `5%`) không gây trễ luồng gõ phím.
 - **Nghe thử & Khôi phục:** Hỗ trợ nút **Nghe thử** trực tiếp từng âm báo và nút **Mặc định** để quay về âm báo chuẩn của hệ thống.
 
 ---
@@ -231,4 +231,4 @@ Tài liệu này tổng hợp đầy đủ các chức năng hiện có trong b�
   - Nếu người dùng chạy trực tiếp `AthKeyUI.exe` khi bộ gõ nền chưa mở, giao diện sẽ tự động khởi chạy `AthKey.exe --silent` ở phía sau.
 - **Giao tiếp Named Pipe IPC bảo mật & Không chặn luồng gõ:**
   - Hai tiến trình giao tiếp qua Named Pipe gắn với SID của người dùng hiện tại và bảo vệ bằng DACL riêng.
-  - Toàn bộ thao tác đọc/ghi đĩa, phát âm thanh `.mp3` và truyền thông điệp IPC đều tách khỏi luồng xử lý phím (Zero I/O trên Hook Thread), đảm bảo việc gõ phím luôn mượt và không bị khựng.
+  - Toàn bộ thao tác đọc/ghi đĩa, giải mã/phát âm thanh tùy chỉnh và truyền thông điệp IPC đều tách khỏi luồng xử lý phím (Zero I/O trên Hook Thread), đảm bảo việc gõ phím luôn mượt và không bị khựng.

@@ -33,7 +33,7 @@ interface GeneralPageProps {
 
 const SOUND_ERROR_TEXT: Record<string, string> = {
   file_too_large: "File âm thanh quá lớn (tối đa 5 MB)",
-  unsupported_file_type: "Chỉ hỗ trợ định dạng .mp3",
+  unsupported_file_type: "Chỉ hỗ trợ định dạng .mp3, .wav, .ogg",
   invalid_file_content: "Nội dung file âm thanh không hợp lệ",
   file_not_found: "Không tìm thấy file âm thanh",
   copy_failed: "Không thể lưu file âm thanh"
@@ -202,7 +202,7 @@ export function GeneralPage({
           <SettingCard
             icon={<Volume2 size={18} />}
             title="Âm lượng âm báo"
-            description="Áp dụng cho file .mp3 tùy chỉnh."
+            description="Áp dụng cho file âm thanh tùy chỉnh (.mp3, .wav, .ogg)."
             disabled={!hotkeys.switchLanguage.beep}
           >
             <div className="range-control">
@@ -240,7 +240,7 @@ export function GeneralPage({
               key={target}
               icon={<Volume2 size={18} />}
               title={title}
-              description={customFile || "Mặc định (.mp3 ≤ 5 MB)"}
+              description={customFile || "Mặc định (.mp3, .wav, .ogg ≤ 5 MB)"}
               disabled={!hotkeys.switchLanguage.beep}
             >
               <div className="button-row">

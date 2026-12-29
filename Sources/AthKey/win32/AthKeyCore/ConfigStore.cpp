@@ -591,6 +591,13 @@ void ConfigStore::applyToGlobals() {
     vSetCheckSpelling();
     onTableCodeChange();
 
+    if (config.hotkeys.switchLanguage.beep) {
+        MediaStore::getInstance().preloadBeepSounds(
+            config.hotkeys.customBeepVietFile,
+            config.hotkeys.customBeepEngFile
+        );
+    }
+
     bool isRunWithWindows = vRunWithWindows != 0;
     bool isRunAsAdmin = vRunAsAdmin != 0;
     bool shouldUpdateStartup = !hasAppliedStartup ||
@@ -948,7 +955,7 @@ void ConfigStore::playSwitchSound(bool isVietnamese) const {
     const std::string& targetFile = isVietnamese
         ? config.hotkeys.customBeepVietFile
         : config.hotkeys.customBeepEngFile;
-    MediaStore::getInstance().playSoundFile(targetFile, config.hotkeys.beepVolume);
+    MediaStore::getInstance().playSoundFile(targetFile, config.hotkeys.beepVolume, isVietnamese);
 }
 
 bool ConfigStore::setBackgroundImageFromFile(const std::wstring& srcPath, std::string& outError) {
