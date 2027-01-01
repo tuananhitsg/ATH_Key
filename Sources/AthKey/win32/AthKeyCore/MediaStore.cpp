@@ -27,6 +27,7 @@
 #define MA_ENABLE_WASAPI
 #define MA_ENABLE_DSOUND
 #define MA_ENABLE_WINMM
+#define MA_WASAPI_NO_LOW_LATENCY_SHARED_MODE
 #define MINIAUDIO_IMPLEMENTATION
 #include "../third_party/miniaudio/miniaudio.h"
 
@@ -447,7 +448,8 @@ struct MediaStore::AudioEngine {
         cfg.playback.format = ma_format_f32;
         cfg.playback.channels = kOutputChannels;
         cfg.sampleRate = kOutputSampleRate;
-        cfg.performanceProfile = ma_performance_profile_low_latency;
+        cfg.performanceProfile = ma_performance_profile_conservative;
+        cfg.periodSizeInMilliseconds = 20;
         cfg.dataCallback = &AudioEngine::onAudioFrames;
         cfg.pUserData = this;
 
@@ -662,9 +664,7 @@ struct MediaStore::AudioEngine {
             }
 
             if (shouldStopForIdle) {
-                if (isDeviceInitialized) {
-                    ma_device_stop(&device);
-                }
+                uninitDevice();
                 retiredIdleClip.reset();
             }
 
@@ -736,7 +736,6 @@ struct MediaStore::AudioEngine {
                     auto clip = decodeAudioFileToClip(preloadPaths[i]);
                     if (clip) {
                         setCachedClip(i, clip);
-                        initDevice();
                     }
                 }
             }

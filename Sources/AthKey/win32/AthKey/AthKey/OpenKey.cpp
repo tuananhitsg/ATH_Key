@@ -152,6 +152,7 @@ extern int vRunWithWindows;
 static HHOOK hKeyboardHook;
 static HWINEVENTHOOK hSystemEvent;
 static HWND rawInputWnd = nullptr;
+static bool isMouseSinkRegistered = false;
 static KBDLLHOOKSTRUCT* keyboardData;
 static vKeyHookState* pData;
 static vector<Uint16> _syncKey;
@@ -169,8 +170,13 @@ static int _i, _j, _k;
 static Uint32 _tempChar;
 
 static string macroText, macroContent;
-static int _languageTemp = 0; //use for smart switch key
-static vector<Byte> savedSmartSwitchKeyData; ////use for smart switch key
+static int _languageTemp = 0;
+static vector<Byte> savedSmartSwitchKeyData;
+static string lastSmartSwitchTargetApp;
+static bool hasFallbackLanguage = false;
+static int fallbackLanguage = 1;
+static bool hasFallbackCodeTable = false;
+static int fallbackCodeTable = 0;
 
 static bool _hasJustUsedHotKey = false;
 
@@ -191,8 +197,62 @@ constexpr USHORT kMouseButtonResetMask =
 LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam);
 VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime);
 
+static void drainPendingRawInputMessages() {
+	if (rawInputWnd == nullptr) {
+		return;
+	}
+	MSG pendingMsg{};
+	for (int i = 0; i < 512; ++i) {
+		if (!PeekMessageW(&pendingMsg, rawInputWnd, WM_INPUT, WM_INPUT, PM_REMOVE)) {
+			break;
+		}
+	}
+}
+
+static void setRawInputMouseSinkEnabled(bool shouldEnable) {
+	if (rawInputWnd == nullptr) {
+		isMouseSinkRegistered = false;
+		return;
+	}
+	if (shouldEnable == isMouseSinkRegistered) {
+		return;
+	}
+
+	RAWINPUTDEVICE rid{};
+	rid.usUsagePage = kHidUsagePageGeneric;
+	rid.usUsage = kHidUsageGenericMouse;
+	if (shouldEnable) {
+		rid.dwFlags = RIDEV_INPUTSINK;
+		rid.hwndTarget = rawInputWnd;
+		if (RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
+			isMouseSinkRegistered = true;
+		}
+		return;
+	}
+
+	rid.dwFlags = RIDEV_REMOVE;
+	rid.hwndTarget = nullptr;
+	RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	isMouseSinkRegistered = false;
+	drainPendingRawInputMessages();
+}
+
+static bool shouldEnableRawInputMouseSink() {
+	return hasActiveTypingSession() || !_syncKey.empty();
+}
+
+static void syncRawInputMouseSink() {
+	setRawInputMouseSinkEnabled(shouldEnableRawInputMouseSink());
+}
+
+struct RawInputSinkSyncGuard {
+	~RawInputSinkSyncGuard() {
+		syncRawInputMouseSink();
+	}
+};
+
 static LRESULT CALLBACK rawInputWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-	if (uMsg != WM_INPUT) {
+	if (uMsg != WM_INPUT || !isMouseSinkRegistered) {
 		return DefWindowProcW(hwnd, uMsg, wParam, lParam);
 	}
 
@@ -211,9 +271,8 @@ static LRESULT CALLBACK rawInputWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPA
 		raw.data.mouse.usButtonFlags != 0 &&
 		(raw.data.mouse.usButtonFlags & kMouseButtonResetMask) != 0) {
 		vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
-		if (IS_DOUBLE_CODE(vCodeTable)) {
-			_syncKey.clear();
-		}
+		_syncKey.clear();
+		setRawInputMouseSinkEnabled(false);
 	}
 
 	return DefWindowProcW(hwnd, uMsg, wParam, lParam);
@@ -247,31 +306,15 @@ static void initRawInputMouseSink(HINSTANCE hInstance) {
 		hInstance,
 		nullptr
 	);
-	if (rawInputWnd == nullptr) {
-		return;
-	}
-
-	RAWINPUTDEVICE rid{};
-	rid.usUsagePage = kHidUsagePageGeneric;
-	rid.usUsage = kHidUsageGenericMouse;
-	rid.dwFlags = RIDEV_INPUTSINK;
-	rid.hwndTarget = rawInputWnd;
-	if (!RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
-		DestroyWindow(rawInputWnd);
-		rawInputWnd = nullptr;
-	}
+	isMouseSinkRegistered = false;
 }
 
 static void freeRawInputMouseSink() {
 	if (rawInputWnd == nullptr) {
+		isMouseSinkRegistered = false;
 		return;
 	}
-	RAWINPUTDEVICE rid{};
-	rid.usUsagePage = kHidUsagePageGeneric;
-	rid.usUsage = kHidUsageGenericMouse;
-	rid.dwFlags = RIDEV_REMOVE;
-	rid.hwndTarget = nullptr;
-	RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	setRawInputMouseSinkEnabled(false);
 	DestroyWindow(rawInputWnd);
 	rawInputWnd = nullptr;
 }
@@ -341,9 +384,24 @@ void saveSmartSwitchKeyData() {
 	ConfigStore::getInstance().scheduleSaveSmartSwitch();
 }
 
+void invalidateSmartSwitchTargetCache() {
+	lastSmartSwitchTargetApp.clear();
+}
+
+void syncSmartSwitchConfiguration() {
+	lastSmartSwitchTargetApp.clear();
+	if (!vUseSmartSwitchKey || shouldAutoLearnApp) {
+		hasFallbackLanguage = false;
+	}
+	if (!vRememberCode || shouldAutoLearnApp) {
+		hasFallbackCodeTable = false;
+	}
+}
+
 void resetTypingSession() {
-	startNewSession();
+	resetAllTypingState();
 	_syncKey.clear();
+	syncRawInputMouseSink();
 }
 
 static void InsertKeyLength(const Uint8& len) {
@@ -734,10 +792,11 @@ void switchLanguage() {
 		vLanguage = 0;
 	if (HAS_BEEP(vSwitchKeyStatus))
 		ConfigStore::getInstance().playSwitchSound(vLanguage != 0);
-	if (vUseSmartSwitchKey) {
+	if (vUseSmartSwitchKey && shouldAutoLearnApp) {
 		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
 		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
 			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+			IpcServer::getInstance().pushSmartSwitchLearned(exe, vLanguage, vCodeTable);
 		}
 	}
 	AppDelegate::getInstance()->onInputMethodChangedFromHotKey();
@@ -907,6 +966,8 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
+	RawInputSinkSyncGuard rawInputSyncGuard;
+
 	bool isKeyDown = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
 	bool isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);
 	if (isKeyDown) {
@@ -965,7 +1026,7 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
 
-	bool shouldProcessTyping = (vLanguage != 0) || (vUseMacro && vUseMacroInEnglishMode);
+	bool shouldProcessTyping = (vLanguage != 0) || (vUseMacro && vUseMacroInEnglishMode && hasAnyMacro());
 	if (!shouldProcessTyping) {
 		return CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
 	}
@@ -1086,24 +1147,71 @@ LRESULT CALLBACK keyboardHookProcess(int nCode, WPARAM wParam, LPARAM lParam) {
 }
 
 VOID CALLBACK winEventProcCallback(HWINEVENTHOOK hWinEventHook, DWORD dwEvent, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime) {
+	string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
+	if (!OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
+		return;
+	}
 	if (vUseSmartSwitchKey || vRememberCode) {
-		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
-		if (!OpenKeyHelper::isValidSmartSwitchTarget(exe))
-			return;
-		_languageTemp = getAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
-		vTempOffEngine(false);
-		if (_languageTemp == -1) {
-			saveSmartSwitchKeyData();
-			IpcServer::getInstance().pushSmartSwitchLearned(exe, vLanguage, vCodeTable);
-		} else {
-			if (vUseSmartSwitchKey && (_languageTemp & 0x01) != vLanguage) {
-				vLanguage = _languageTemp & 0x01;
-				AppDelegate::getInstance()->onInputMethodChangedFromSmartSwitch();
+		if (shouldAutoLearnApp) {
+			syncSmartSwitchConfiguration();
+			_languageTemp = getAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+			vTempOffEngine(false);
+			if (_languageTemp == -1) {
+				saveSmartSwitchKeyData();
+				IpcServer::getInstance().pushSmartSwitchLearned(exe, vLanguage, vCodeTable);
+			} else {
+				if (vUseSmartSwitchKey && (_languageTemp & 0x01) != vLanguage) {
+					vLanguage = _languageTemp & 0x01;
+					AppDelegate::getInstance()->onInputMethodChangedFromSmartSwitch();
+				}
+				if (vRememberCode && (_languageTemp >> 1) != vCodeTable) {
+					AppDelegate::getInstance()->onTableCode(_languageTemp >> 1, true);
+				}
 			}
-			if (vRememberCode && (_languageTemp >> 1) != vCodeTable) {
-				AppDelegate::getInstance()->onTableCode(_languageTemp >> 1, true);
+		} else {
+			bool isSameTarget = !lastSmartSwitchTargetApp.empty() &&
+				_stricmp(lastSmartSwitchTargetApp.c_str(), exe.c_str()) == 0;
+			vTempOffEngine(false);
+			if (!isSameTarget) {
+				lastSmartSwitchTargetApp = exe;
+				_languageTemp = findAppInputMethodStatus(exe);
+				if (_languageTemp != -1) {
+					if (vUseSmartSwitchKey) {
+						if (!hasFallbackLanguage) {
+							fallbackLanguage = vLanguage;
+							hasFallbackLanguage = true;
+						}
+						if ((_languageTemp & 0x01) != vLanguage) {
+							vLanguage = _languageTemp & 0x01;
+							AppDelegate::getInstance()->onInputMethodChangedFromSmartSwitch();
+						}
+					}
+					if (vRememberCode) {
+						if (!hasFallbackCodeTable) {
+							fallbackCodeTable = vCodeTable;
+							hasFallbackCodeTable = true;
+						}
+						if ((_languageTemp >> 1) != vCodeTable) {
+							AppDelegate::getInstance()->onTableCode(_languageTemp >> 1, true);
+						}
+					}
+				} else {
+					if (hasFallbackLanguage) {
+						hasFallbackLanguage = false;
+						if (vUseSmartSwitchKey && vLanguage != fallbackLanguage) {
+							vLanguage = fallbackLanguage;
+							AppDelegate::getInstance()->onInputMethodChangedFromSmartSwitch();
+						}
+					}
+					if (hasFallbackCodeTable) {
+						hasFallbackCodeTable = false;
+						if (vRememberCode && vCodeTable != fallbackCodeTable) {
+							AppDelegate::getInstance()->onTableCode(fallbackCodeTable, true);
+						}
+					}
+				}
 			}
 		}
-		resetTypingSession();
 	}
+	resetTypingSession();
 }

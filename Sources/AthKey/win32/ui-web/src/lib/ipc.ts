@@ -89,7 +89,7 @@ function createDefaultConfig(): AppConfig {
     },
     compatibility: {
       fixRecommendBrowser: true,
-      fixChromiumBrowser: true,
+      fixChromiumBrowser: false,
       chromiumApps: [...DEFAULT_CHROMIUM_APPS],
       supportMetroApp: false,
       sendKeyStepByStep: true,
@@ -125,6 +125,7 @@ function createDefaultConfig(): AppConfig {
     smartSwitch: {
       enabled: true,
       rememberCodeTable: true,
+      shouldAutoLearn: false,
       apps: {
         "Code.exe": { language: 0, codeTable: 0 },
         "chrome.exe": { language: 1, codeTable: 0 },
@@ -145,7 +146,9 @@ function createMockState(): CoreState {
   try {
     const raw = window.localStorage.getItem(MOCK_STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as CoreState;
+      const parsed = JSON.parse(raw) as CoreState;
+      parsed.config.smartSwitch.shouldAutoLearn ??= false;
+      return parsed;
     }
   } catch {
   }
@@ -435,7 +438,10 @@ export async function setSmartSwitch(
     });
   }
   const state = createMockState();
-  state.config.smartSwitch.apps[exeName] = { language: language ? 1 : 0, codeTable };
+  const existingKey = Object.keys(state.config.smartSwitch.apps).find(
+    (k) => k.toLowerCase() === exeName.toLowerCase()
+  );
+  state.config.smartSwitch.apps[existingKey ?? exeName] = { language: language ? 1 : 0, codeTable };
   saveMockState(state);
   return { smartSwitch: state.config.smartSwitch };
 }
@@ -449,8 +455,13 @@ export async function deleteSmartSwitch(
     });
   }
   const state = createMockState();
-  const removed = exeName in state.config.smartSwitch.apps;
-  delete state.config.smartSwitch.apps[exeName];
+  const existingKey = Object.keys(state.config.smartSwitch.apps).find(
+    (k) => k.toLowerCase() === exeName.toLowerCase()
+  );
+  const removed = Boolean(existingKey);
+  if (existingKey) {
+    delete state.config.smartSwitch.apps[existingKey];
+  }
   saveMockState(state);
   return { removed, smartSwitch: state.config.smartSwitch };
 }

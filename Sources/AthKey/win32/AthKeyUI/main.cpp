@@ -30,7 +30,10 @@ constexpr DWORD kDwmTextColor = 36;
 constexpr UINT_PTR kRevealFallbackTimerId = 0x5201;
 constexpr UINT_PTR kRestartRevealTimerId = 0x5202;
 constexpr UINT_PTR kRestartFallbackTimerId = 0x5203;
-constexpr UINT kRevealFallbackMs = 450;
+constexpr UINT_PTR kSplashAnimTimerId = 0x5204;
+constexpr UINT kRevealFallbackMs = 240;
+constexpr UINT kSplashFrameMs = 33;
+constexpr UINT kSplashReducedFrameMs = 120;
 constexpr UINT kMinRestartHideMs = 280;
 constexpr UINT kRestartPaintDelayMs = 40;
 constexpr UINT kRestartFallbackMs = 4500;
@@ -56,7 +59,10 @@ HICON gIconEnBig = nullptr;
 bool gIsVietnamese = true;
 bool gHasAppliedLangIcon = false;
 bool gIsWindowRevealed = false;
+bool gIsWebViewVisible = false;
+bool gIsSplashTimerActive = false;
 bool gHasWebViewInitFailed = false;
+float gSplashAngleDeg = 0.0f;
 bool gUiReadyReceived = false;
 bool gHasPrefetchedState = false;
 bool gIsRestartTransition = false;
@@ -259,8 +265,201 @@ void syncIconPrefsFromConfig(HWND hwnd, const nlohmann::json& cfg) {
     }
 }
 
+bool isSystemAnimationEnabled() {
+    BOOL isEnabled = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &isEnabled, 0)) {
+        return isEnabled != FALSE;
+    }
+    return true;
+}
+
+Gdiplus::Color resolveSplashAccentColor(const std::string& accentColor, bool isDark) {
+    if (accentColor == "teal") {
+        return isDark ? Gdiplus::Color(255, 79, 209, 197) : Gdiplus::Color(255, 0, 122, 122);
+    }
+    if (accentColor == "green") {
+        return isDark ? Gdiplus::Color(255, 108, 203, 95) : Gdiplus::Color(255, 15, 123, 15);
+    }
+    if (accentColor == "purple") {
+        return isDark ? Gdiplus::Color(255, 180, 160, 255) : Gdiplus::Color(255, 107, 71, 220);
+    }
+    if (accentColor == "pink") {
+        return isDark ? Gdiplus::Color(255, 255, 128, 181) : Gdiplus::Color(255, 194, 24, 91);
+    }
+    if (accentColor == "red") {
+        return isDark ? Gdiplus::Color(255, 255, 138, 128) : Gdiplus::Color(255, 196, 43, 28);
+    }
+    if (accentColor == "orange") {
+        return isDark ? Gdiplus::Color(255, 255, 179, 107) : Gdiplus::Color(255, 184, 74, 0);
+    }
+    if (accentColor == "slate") {
+        return isDark ? Gdiplus::Color(255, 229, 228, 226) : Gdiplus::Color(255, 87, 83, 78);
+    }
+    return isDark ? Gdiplus::Color(255, 96, 205, 255) : Gdiplus::Color(255, 0, 103, 192);
+}
+
+void startSplashAnimation(HWND hwnd) {
+    if (!hwnd || gIsWebViewVisible || gIsSplashTimerActive) {
+        return;
+    }
+    UINT intervalMs = isSystemAnimationEnabled() ? kSplashFrameMs : kSplashReducedFrameMs;
+    if (SetTimer(hwnd, kSplashAnimTimerId, intervalMs, nullptr) != 0) {
+        gIsSplashTimerActive = true;
+    }
+}
+
+void stopSplashAnimation(HWND hwnd) {
+    if (!hwnd || !gIsSplashTimerActive) {
+        return;
+    }
+    KillTimer(hwnd, kSplashAnimTimerId);
+    gIsSplashTimerActive = false;
+}
+
+void paintStartupSplash(HWND hwnd) {
+    PAINTSTRUCT ps{};
+    HDC hdc = BeginPaint(hwnd, &ps);
+    if (!hdc) {
+        return;
+    }
+
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    int width = clientRect.right - clientRect.left;
+    int height = clientRect.bottom - clientRect.top;
+    if (width <= 0 || height <= 0) {
+        EndPaint(hwnd, &ps);
+        return;
+    }
+
+    if (gIsWebViewVisible || gGdiplusToken == 0) {
+        if (gBgBrush) {
+            FillRect(hdc, &clientRect, gBgBrush);
+        }
+        EndPaint(hwnd, &ps);
+        return;
+    }
+
+    HDC memDc = CreateCompatibleDC(hdc);
+    HBITMAP memBmp = memDc ? CreateCompatibleBitmap(hdc, width, height) : nullptr;
+    if (!memDc || !memBmp) {
+        if (memBmp) DeleteObject(memBmp);
+        if (memDc) DeleteDC(memDc);
+        if (gBgBrush) {
+            FillRect(hdc, &clientRect, gBgBrush);
+        }
+        EndPaint(hwnd, &ps);
+        return;
+    }
+
+    HGDIOBJ oldBmp = SelectObject(memDc, memBmp);
+    bool isDark = openkey::badge::resolveThemeIsDark(gThemeMode);
+    float scale = static_cast<float>(queryWindowDpi(hwnd)) / 96.0f;
+
+    {
+        Gdiplus::Graphics g(memDc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+        g.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+        g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+
+        Gdiplus::Color bgColor = isDark
+            ? Gdiplus::Color(255, 32, 32, 32)
+            : Gdiplus::Color(255, 243, 243, 243);
+        g.Clear(bgColor);
+
+        Gdiplus::FontFamily primaryFamily(L"Segoe UI Variable Display");
+        Gdiplus::FontFamily fallbackFamily(L"Segoe UI");
+        const Gdiplus::FontFamily& fontFamily =
+            primaryFamily.GetLastStatus() == Gdiplus::Ok ? primaryFamily : fallbackFamily;
+
+        Gdiplus::Font titleFont(&fontFamily, 20.0f * scale, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+        Gdiplus::Font statusFont(&fallbackFamily, 13.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+
+        const wchar_t* titleText = L"AthKey";
+        const wchar_t* statusText = L"Đang khởi động giao diện...";
+
+        Gdiplus::RectF titleBounds{};
+        Gdiplus::RectF statusBounds{};
+        Gdiplus::StringFormat measureFmt(Gdiplus::StringFormat::GenericTypographic());
+        g.MeasureString(titleText, -1, &titleFont, Gdiplus::PointF(0.0f, 0.0f), &measureFmt, &titleBounds);
+        g.MeasureString(statusText, -1, &statusFont, Gdiplus::PointF(0.0f, 0.0f), &measureFmt, &statusBounds);
+
+        float badgeSize = 60.0f * scale;
+        float gapTitle = 14.0f * scale;
+        float gapStatus = 14.0f * scale;
+        float spinnerSize = 15.0f * scale;
+        float spinnerGap = 9.0f * scale;
+        float statusRowHeight = (std::max)(spinnerSize, statusBounds.Height);
+        float totalHeight = badgeSize + gapTitle + titleBounds.Height + gapStatus + statusRowHeight;
+
+        float centerX = static_cast<float>(width) * 0.5f;
+        float startY = static_cast<float>(height) * 0.48f - totalHeight * 0.5f;
+        if (startY < 24.0f * scale) {
+            startY = 24.0f * scale;
+        }
+
+        float badgeX = centerX - badgeSize * 0.5f;
+        float badgeY = startY;
+        float badgeRadius = badgeSize * 0.26f;
+        openkey::badge::paintSquircleBadge(
+            g,
+            badgeX,
+            badgeY,
+            badgeSize,
+            badgeRadius,
+            gIsVietnamese,
+            gAccentColor,
+            isDark
+        );
+
+        Gdiplus::SolidBrush titleBrush(
+            isDark ? Gdiplus::Color(255, 245, 245, 245) : Gdiplus::Color(255, 26, 26, 26)
+        );
+        float titleX = centerX - titleBounds.Width * 0.5f;
+        float titleY = badgeY + badgeSize + gapTitle;
+        g.DrawString(titleText, -1, &titleFont, Gdiplus::PointF(titleX, titleY), &measureFmt, &titleBrush);
+
+        float statusRowWidth = spinnerSize + spinnerGap + statusBounds.Width;
+        float statusRowX = centerX - statusRowWidth * 0.5f;
+        float statusRowY = titleY + titleBounds.Height + gapStatus;
+
+        float strokeWidth = (std::max)(1.8f, 2.0f * scale);
+        float spinnerX = statusRowX;
+        float spinnerY = statusRowY + (statusRowHeight - spinnerSize) * 0.5f;
+
+        Gdiplus::Pen trackPen(
+            isDark ? Gdiplus::Color(42, 255, 255, 255) : Gdiplus::Color(30, 0, 0, 0),
+            strokeWidth
+        );
+        g.DrawEllipse(&trackPen, spinnerX, spinnerY, spinnerSize, spinnerSize);
+
+        Gdiplus::Pen arcPen(resolveSplashAccentColor(gAccentColor, isDark), strokeWidth);
+        arcPen.SetStartCap(Gdiplus::LineCapRound);
+        arcPen.SetEndCap(Gdiplus::LineCapRound);
+        float sweepAngle = isSystemAnimationEnabled() ? 112.0f : 145.0f;
+        g.DrawArc(&arcPen, spinnerX, spinnerY, spinnerSize, spinnerSize, gSplashAngleDeg, sweepAngle);
+
+        Gdiplus::SolidBrush statusBrush(
+            isDark ? Gdiplus::Color(255, 176, 176, 176) : Gdiplus::Color(255, 92, 92, 92)
+        );
+        float statusTextX = statusRowX + spinnerSize + spinnerGap;
+        float statusTextY = statusRowY + (statusRowHeight - statusBounds.Height) * 0.5f;
+        g.DrawString(statusText, -1, &statusFont, Gdiplus::PointF(statusTextX, statusTextY), &measureFmt, &statusBrush);
+    }
+
+    BitBlt(hdc, 0, 0, width, height, memDc, 0, 0, SRCCOPY);
+    SelectObject(memDc, oldBmp);
+    DeleteObject(memBmp);
+    DeleteDC(memDc);
+    EndPaint(hwnd, &ps);
+}
+
 void revealMainWindow() {
-    if (!gMainWnd || gIsWindowRevealed || gHasWebViewInitFailed) {
+    if (!gMainWnd || gHasWebViewInitFailed) {
+        return;
+    }
+    if (gIsWindowRevealed) {
         return;
     }
     gIsWindowRevealed = true;
@@ -268,12 +467,28 @@ void revealMainWindow() {
     ShowWindow(gMainWnd, SW_SHOW);
     UpdateWindow(gMainWnd);
     SetForegroundWindow(gMainWnd);
+    if (!gIsWebViewVisible) {
+        startSplashAnimation(gMainWnd);
+    }
+}
+
+void showWebViewContent() {
+    if (!gMainWnd || gHasWebViewInitFailed) {
+        return;
+    }
+    if (!gIsWebViewVisible) {
+        gIsWebViewVisible = true;
+        stopSplashAnimation(gMainWnd);
+        gWebViewHost.setVisible(true);
+    }
+    revealMainWindow();
 }
 
 void handleWebViewInitFailed(HRESULT hr) {
     gHasWebViewInitFailed = true;
     if (gMainWnd) {
         KillTimer(gMainWnd, kRevealFallbackTimerId);
+        stopSplashAnimation(gMainWnd);
     }
 
     bool isMissingRuntime =
@@ -735,7 +950,7 @@ void handleWebMessage(const std::string& jsonText) {
             if (gHasPrefetchedState && !gPrefetchedStateJson.empty()) {
                 gWebViewHost.postJson("{\"event\":\"initial_state\",\"data\":" + gPrefetchedStateJson + "}");
             }
-            revealMainWindow();
+            showWebViewContent();
             return;
         }
         if (msgType == "theme_changed") {
@@ -804,10 +1019,23 @@ std::wstring resolveUserDataDir() {
 
 LRESULT CALLBACK mainWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_ERASEBKGND: {
+        if (!gIsWebViewVisible) {
+            return 1;
+        }
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+    case WM_PAINT: {
+        paintStartupSplash(hwnd);
+        return 0;
+    }
     case WM_SIZE: {
         RECT rect{};
         GetClientRect(hwnd, &rect);
         gWebViewHost.resize(rect);
+        if (!gIsWebViewVisible) {
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
         return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -848,6 +1076,18 @@ LRESULT CALLBACK mainWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
             revealMainWindow();
             return 0;
         }
+        if (wParam == kSplashAnimTimerId) {
+            if (gIsWebViewVisible) {
+                stopSplashAnimation(hwnd);
+            } else {
+                gSplashAngleDeg += isSystemAnimationEnabled() ? 11.0f : 7.2f;
+                if (gSplashAngleDeg >= 360.0f) {
+                    gSplashAngleDeg -= 360.0f;
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
         if (wParam == kRestartRevealTimerId || wParam == kRestartFallbackTimerId) {
             finishRestartTransition(hwnd);
             return 0;
@@ -869,12 +1109,14 @@ LRESULT CALLBACK mainWndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
         return 0;
     }
     case WM_CLOSE: {
+        stopSplashAnimation(hwnd);
         gIpcClient.stop();
         gWebViewHost.close();
         DestroyWindow(hwnd);
         return 0;
     }
     case WM_DESTROY: {
+        stopSplashAnimation(hwnd);
         gMainWnd = nullptr;
         destroyIconSet(gIconViSmall, gIconViBig, gIconEnSmall, gIconEnBig);
         if (gBgBrush) {
@@ -1008,7 +1250,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int) {
     SetTimer(gMainWnd, kRevealFallbackTimerId, kRevealFallbackMs, nullptr);
     ensureCoreRunning(exeDir);
     gIpcClient.start(gMainWnd);
-    gWebViewHost.init(gMainWnd, options, handleWebMessage, revealMainWindow, handleWebViewInitFailed);
+    gWebViewHost.init(gMainWnd, options, handleWebMessage, showWebViewContent, handleWebViewInitFailed);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {

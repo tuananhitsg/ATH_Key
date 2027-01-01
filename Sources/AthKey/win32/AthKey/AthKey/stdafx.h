@@ -59,6 +59,8 @@ extern wchar_t _logBuffer[1024];
 
 extern void saveSmartSwitchKeyData();
 extern void resetTypingSession();
+extern void syncSmartSwitchConfiguration();
+extern void invalidateSmartSwitchTargetCache();
 
 extern int vLanguage;
 extern int vInputType;
@@ -75,6 +77,7 @@ extern int vUseMacroInEnglishMode;
 extern int vAutoCapsMacro;
 extern int vSendKeyStepByStep;
 extern int vUseSmartSwitchKey;
+extern bool shouldAutoLearnApp;
 extern int vUpperCaseFirstChar;
 extern int vUseGrayIcon;
 extern int vShowOnStartUp;

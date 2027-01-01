@@ -6,6 +6,7 @@
 namespace {
 
 constexpr wchar_t kBrowserArgs[] =
+    L"--no-proxy-server "
     L"--disable-extensions "
     L"--disable-default-apps "
     L"--disable-sync "
@@ -247,7 +248,7 @@ bool WebViewHost::init(
                     RECT clientRect{};
                     GetClientRect(hostWnd, &clientRect);
                     resize(clientRect);
-                    setVisible(true);
+                    setVisible(false);
 
                     if (!initialStateJson.empty() && !hasInjectedInitialState) {
                         std::wstring script = L"window.__INITIAL_STATE__ = " + utf8ToWide(initialStateJson) + L";";

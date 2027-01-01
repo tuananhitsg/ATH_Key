@@ -209,6 +209,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
  * Start a new word
  */
 void startNewSession();
+void resetAllTypingState();
+bool hasActiveTypingSession();
 
 /**
  * do some task in english mode (use for macro)

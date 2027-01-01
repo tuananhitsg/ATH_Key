@@ -25,6 +25,7 @@ public:
     bool saveMacrosNow();
     void scheduleDeferredSave();
     void scheduleSaveSmartSwitch();
+    void syncRuntimeInputState();
     void flush();
     void flushPendingSaves();
     void shutdown();
@@ -58,7 +59,7 @@ private:
     void applyMacrosToEngine();
     void captureFromGlobals();
     void captureSmartSwitchFromEngine();
-    void commitDeferredSaveAsync();
+    void commitDeferredSaveAsync(bool shouldFlushRuntimeState = false);
     void enqueueCurrentConfigSnapshot();
     void enqueueConfigSnapshot(std::wstring targetPath, std::string snapshot);
     void enqueueStartupSync(bool shouldRunWithWindows, bool shouldRunAsAdmin);
@@ -76,6 +77,7 @@ private:
     bool shouldSaveLoadedConfig = false;
     bool shouldSaveLoadedMacros = false;
     bool hasPendingSmartSwitchSave = false;
+    bool hasDirtyRuntimeState = false;
     UINT_PTR smartSwitchTimerId = 0;
     bool hasAppliedStartup = false;
     bool lastRunWithWindows = false;

@@ -574,6 +574,7 @@ void ConfigStore::applyToGlobals() {
 
     vUseSmartSwitchKey = config.smartSwitch.enabled ? 1 : 0;
     vRememberCode = config.smartSwitch.rememberCodeTable ? 1 : 0;
+    shouldAutoLearnApp = config.smartSwitch.shouldAutoLearn;
 
     std::map<std::string, Int8> apps;
     for (const auto& entry : config.smartSwitch.apps) {
@@ -581,6 +582,7 @@ void ConfigStore::applyToGlobals() {
         apps[entry.first] = static_cast<Int8>(val);
     }
     setSmartSwitchApps(apps);
+    syncSmartSwitchConfiguration();
 
     convertToolFromCode = static_cast<Uint8>(config.convertTool.fromCode);
     convertToolToCode = static_cast<Uint8>(config.convertTool.toCode);
@@ -661,6 +663,7 @@ void ConfigStore::captureFromGlobals() {
 
     config.smartSwitch.enabled = vUseSmartSwitchKey != 0;
     config.smartSwitch.rememberCodeTable = vRememberCode != 0;
+    config.smartSwitch.shouldAutoLearn = shouldAutoLearnApp;
     captureSmartSwitchFromEngine();
 
     config.convertTool.fromCode = convertToolFromCode;
@@ -702,14 +705,24 @@ bool ConfigStore::isPortableMode() const {
     return isPortable;
 }
 
-void ConfigStore::commitDeferredSaveAsync() {
+void ConfigStore::syncRuntimeInputState() {
+    int nextLang = vLanguage ? 1 : 0;
+    if (config.typing.language != nextLang || config.typing.codeTable != vCodeTable) {
+        config.typing.language = nextLang;
+        config.typing.codeTable = vCodeTable;
+        hasDirtyRuntimeState = true;
+    }
+}
+
+void ConfigStore::commitDeferredSaveAsync(bool shouldFlushRuntimeState) {
     if (smartSwitchTimerId != 0) {
         KillTimer(nullptr, smartSwitchTimerId);
         smartSwitchTimerId = 0;
         activeTimerId = 0;
     }
-    if (hasPendingSmartSwitchSave) {
+    if (hasPendingSmartSwitchSave || (shouldFlushRuntimeState && hasDirtyRuntimeState)) {
         hasPendingSmartSwitchSave = false;
+        hasDirtyRuntimeState = false;
         captureFromGlobals();
         enqueueCurrentConfigSnapshot();
     }
@@ -718,6 +731,7 @@ void ConfigStore::commitDeferredSaveAsync() {
 void ConfigStore::enqueueCurrentConfigSnapshot() {
     resolvePaths();
     shouldSaveLoadedConfig = false;
+    hasDirtyRuntimeState = false;
     nlohmann::json serialized = config;
     enqueueConfigSnapshot(configPath, serialized.dump(2) + "\n");
 }
@@ -831,7 +845,7 @@ void ConfigStore::scheduleSaveSmartSwitch() {
 }
 
 void ConfigStore::flush() {
-    commitDeferredSaveAsync();
+    commitDeferredSaveAsync(true);
     std::unique_lock<std::mutex> lock(writerMutex);
     uint64_t waitGen = queuedGeneration;
     if (writerThread.joinable() && completedGeneration < waitGen) {

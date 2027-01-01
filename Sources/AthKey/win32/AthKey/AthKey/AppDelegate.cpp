@@ -33,10 +33,11 @@ int vSwitchKeyStatus = DEFAULT_SWITCH_STATUS;
 int vRestoreIfWrongSpelling = 1;
 int vFixRecommendBrowser = 0;
 int vUseMacro = 1;
-int vUseMacroInEnglishMode = 1;
+int vUseMacroInEnglishMode = 0;
 int vAutoCapsMacro = 0;
 int vSendKeyStepByStep = 1;
 int vUseSmartSwitchKey = 1;
+bool shouldAutoLearnApp = false;
 int vUpperCaseFirstChar = 0;
 int vTempOffSpelling = 0;
 int vAllowConsonantZFWJ = 0;
@@ -49,7 +50,7 @@ int vUseGrayIcon = 0;
 int vShowOnStartUp = 0;
 int vRunWithWindows = 1;
 
-int vSupportMetroApp = 1;
+int vSupportMetroApp = 0;
 int vRunAsAdmin = 0;
 int vFixChromiumBrowser = 0;
 int vRestoreClipboard = 1;
@@ -93,6 +94,7 @@ int AppDelegate::run(
 		return 0;
 	}
 
+	SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
 	OpenKeyManager::initEngine();
 	if (shouldEnableAdmin && IsUserAnAdmin()) {
 		ConfigStore::getInstance().patchConfig({ { "system", { { "runAsAdmin", true } } } });
@@ -134,7 +136,7 @@ void AppDelegate::onInputMethodChangedFromHotKey() {
 }
 
 void AppDelegate::onInputMethodChangedFromSmartSwitch() {
-	ConfigStore::getInstance().scheduleDeferredSave();
+	ConfigStore::getInstance().syncRuntimeInputState();
 	SystemTrayHelper::updateData();
 	if (ConfigStore::getInstance().getConfig().ui.floatingBadge.shouldShowOnSmartSwitch) {
 		FloatingBadge::getInstance().show(vLanguage != 0);
@@ -152,7 +154,7 @@ void AppDelegate::onToggleVietnamese(bool shouldBroadcastIpc) {
 	vLanguage = vLanguage ? 0 : 1;
 	resetTypingSession();
 	string updatedExe;
-	if (vUseSmartSwitchKey) {
+	if (vUseSmartSwitchKey && shouldAutoLearnApp) {
 		string& exe = OpenKeyHelper::getLastAppExecuteName();
 		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
 			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
@@ -180,6 +182,7 @@ void AppDelegate::onToggleCheckSpelling() {
 
 void AppDelegate::onToggleUseSmartSwitchKey() {
 	APP_SET_DATA(vUseSmartSwitchKey, vUseSmartSwitchKey ? 0 : 1);
+	syncSmartSwitchConfiguration();
 }
 
 void AppDelegate::onToggleUseMacro() {
@@ -211,18 +214,24 @@ void AppDelegate::onInputType(const int& type) {
 
 void AppDelegate::onTableCode(const int& code, bool isDeferred) {
 	vCodeTable = code;
-	if (vRememberCode && !isDeferred) {
+	onTableCodeChange();
+	string updatedExe;
+	if (vRememberCode && shouldAutoLearnApp && !isDeferred) {
 		string& exe = OpenKeyHelper::getFrontMostAppExecuteName();
 		if (OpenKeyHelper::isValidSmartSwitchTarget(exe)) {
 			setAppInputMethodStatus(exe, vLanguage | (vCodeTable << 1));
+			updatedExe = exe;
 		}
 	}
 	if (isDeferred) {
-		ConfigStore::getInstance().scheduleDeferredSave();
+		ConfigStore::getInstance().syncRuntimeInputState();
 	} else {
 		ConfigStore::getInstance().syncFromGlobalsAndSave();
 	}
 	IpcServer::getInstance().pushLanguageChanged(vLanguage, vCodeTable);
+	if (!updatedExe.empty()) {
+		IpcServer::getInstance().pushSmartSwitchLearned(updatedExe, vLanguage, vCodeTable);
+	}
 }
 
 void AppDelegate::onControlPanel() {

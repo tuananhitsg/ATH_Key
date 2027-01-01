@@ -41,6 +41,8 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode);
  * check has this macro or not
  */
 bool hasMacro(const string& macroName);
+bool hasAnyMacro();
+bool hasMacroPrefix(const vector<Uint32>& prefix);
 
 /**
  * Get all macro to show on macro table

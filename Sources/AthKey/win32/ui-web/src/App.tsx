@@ -528,8 +528,9 @@ export default function App() {
 
       <main className="main-viewport" inert={isOverlayOpen}>
         {!state ? (
-          <div className="page-container">
-            <div className="empty-state">Đang khởi động...</div>
+          <div className="startup-loading" role="status" aria-live="polite">
+            <progress aria-label="Đang khởi động" className="loading-spinner"></progress>
+            <span className="startup-loading-text">Đang khởi động...</span>
           </div>
         ) : (
           <>

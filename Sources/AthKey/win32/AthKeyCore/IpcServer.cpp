@@ -773,6 +773,7 @@ nlohmann::json IpcServer::executeCommand(const std::string& cmd, const nlohmann:
         int language = payload.value("language", 1) ? 1 : 0;
         int codeTable = payload.value("codeTable", 0);
         setAppInputMethodStatus(exeName, language | ((codeTable & 0x7F) << 1));
+        invalidateSmartSwitchTargetCache();
         ConfigStore::getInstance().syncFromGlobalsAndSave();
         return {
             { "smartSwitch", ConfigStore::getInstance().getConfig().smartSwitch }
@@ -787,6 +788,7 @@ nlohmann::json IpcServer::executeCommand(const std::string& cmd, const nlohmann:
             return nlohmann::json::object();
         }
         bool isRemoved = removeAppInputMethodStatus(exeName);
+        invalidateSmartSwitchTargetCache();
         ConfigStore::getInstance().syncFromGlobalsAndSave();
         return {
             { "removed", isRemoved },

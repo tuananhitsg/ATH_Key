@@ -29,6 +29,7 @@ void getSmartSwitchKeySaveData(vector<Byte>& outData);
  * 0: English
  * 1: Vietnamese
  */
+int findAppInputMethodStatus(const string& bundleId);
 int getAppInputMethodStatus(const string& bundleId, const int& currentInputMethod);
 
 /**

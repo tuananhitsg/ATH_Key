@@ -202,6 +202,55 @@ bool hasMacro(const string& macroName) {
     return (macroMap.find(key) != macroMap.end());
 }
 
+static Uint32 normalizeMacroCode(Uint32 code) {
+    Uint32 normalized = getCharacterCode(code);
+    if (!vAutoCapsMacro) {
+        return normalized;
+    }
+    if (!(normalized & CHAR_CODE_MASK)) {
+        return normalized & (~CAPS_MASK);
+    }
+    for (map<Uint32, vector<Uint16>>::iterator it = _codeTable[vCodeTable].begin(); it != _codeTable[vCodeTable].end(); ++it) {
+        for (size_t idx = 0; idx < it->second.size(); ++idx) {
+            if (static_cast<Uint16>(normalized) == it->second[idx]) {
+                size_t lowerIdx = (idx % 2 == 0) ? (idx + 1) : idx;
+                if (lowerIdx < it->second.size()) {
+                    return _codeTable[vCodeTable][it->first][lowerIdx] | CHAR_CODE_MASK;
+                }
+                return normalized;
+            }
+        }
+    }
+    return normalized;
+}
+
+bool hasAnyMacro() {
+    return !macroMap.empty();
+}
+
+bool hasMacroPrefix(const vector<Uint32>& prefix) {
+    if (prefix.empty() || macroMap.empty()) {
+        return false;
+    }
+    for (map<vector<Uint32>, MacroData>::const_iterator it = macroMap.begin(); it != macroMap.end(); ++it) {
+        const vector<Uint32>& target = it->first;
+        if (prefix.size() > target.size()) {
+            continue;
+        }
+        bool isMatch = true;
+        for (size_t i = 0; i < prefix.size(); ++i) {
+            if (normalizeMacroCode(prefix[i]) != normalizeMacroCode(target[i])) {
+                isMatch = false;
+                break;
+            }
+        }
+        if (isMatch) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void getAllMacro(vector<vector<Uint32>>& keys, vector<string>& macroTexts, vector<string>& macroContents) {
     keys.clear();
     macroTexts.clear();

@@ -93,6 +93,7 @@ export interface SmartSwitchEntry {
 export interface SmartSwitchConfig {
   enabled: boolean;
   rememberCodeTable: boolean;
+  shouldAutoLearn: boolean;
   apps: Record<string, SmartSwitchEntry>;
 }
 

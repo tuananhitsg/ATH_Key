@@ -1,4 +1,4 @@
-import { AppWindow, Languages, Plus, Search, Trash2 } from "lucide-react";
+import { AppWindow, Languages, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { memo, useCallback, useMemo, useState, type FormEvent } from "react";
 import { ProcessPickerModal } from "../components/ProcessPickerModal";
 import { ToggleCard } from "../components/ToggleCard";
@@ -117,6 +117,14 @@ export function SmartSwitchPage({
             title="Tự động nhớ bảng mã theo ứng dụng"
             checked={config.smartSwitch.rememberCodeTable}
             onChange={(checked) => void onPatch({ smartSwitch: { rememberCodeTable: checked } })}
+          />
+          <ToggleCard
+            icon={<Sparkles size={18} />}
+            title="Tự động ghi nhớ ứng dụng mới"
+            description="Tắt để chỉ áp dụng cố định cho danh sách bên dưới và tự trả về V / E cũ khi rời ứng dụng."
+            checked={Boolean(config.smartSwitch.shouldAutoLearn)}
+            disabled={!config.smartSwitch.enabled && !config.smartSwitch.rememberCodeTable}
+            onChange={(checked) => void onPatch({ smartSwitch: { shouldAutoLearn: checked } })}
           />
         </div>
       </section>

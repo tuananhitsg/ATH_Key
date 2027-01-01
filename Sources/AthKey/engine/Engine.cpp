@@ -465,6 +465,33 @@ void startNewSession() {
     _longWordHelper.clear();
 }
 
+void resetAllTypingState() {
+    startNewSession();
+    _typingStates.clear();
+    _typingStatesData.clear();
+    _specialChar.clear();
+    _spaceCount = 0;
+    hMacroKey.clear();
+    _upperCaseStatus = 0;
+    _willTempOffEngine = false;
+    vCheckSpelling = _useSpellCheckingBefore;
+}
+
+bool hasActiveTypingSession() {
+    if (vLanguage == 0) {
+        return vUseMacro && vUseMacroInEnglishMode && hasMacroPrefix(hMacroKey);
+    }
+    return _index > 0 ||
+        !_longWordHelper.empty() ||
+        !_typingStates.empty() ||
+        !_specialChar.empty() ||
+        _spaceCount > 0 ||
+        _willTempOffEngine ||
+        _upperCaseStatus != 0 ||
+        ((vCheckSpelling != 0) != _useSpellCheckingBefore) ||
+        (vUseMacro && hasMacroPrefix(hMacroKey));
+}
+
 void checkCorrectVowel(vector<vector<Uint16>>& charset, int& i, int& k, const Uint16& markKey) {
     //ignore "qu" case
     if (_index >= 2 && CHR(_index-1) == KEY_U && CHR(_index-2) == KEY_Q) {
@@ -1316,6 +1343,12 @@ void vKeyHandleEvent(const vKeyEvent& event,
                      const Uint16& data,
                      const Uint8& capsStatus,
                      const bool& otherControlKey) {
+    if (event == vKeyEvent::Mouse) {
+        hCode = vDoNothing;
+        hExt = 1;
+        resetAllTypingState();
+        return;
+    }
     _isCaps = (capsStatus == 1 || //shift
                capsStatus == 2); //caps lock
     if ((IS_NUMBER_KEY(data) && capsStatus == 1)

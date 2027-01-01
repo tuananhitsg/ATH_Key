@@ -37,7 +37,7 @@ struct MacroConfig {
 
 struct CompatibilityConfig {
     bool fixRecommendBrowser = true;
-    bool fixChromiumBrowser = true;
+    bool fixChromiumBrowser = false;
     std::vector<std::string> chromiumApps = {
         "chrome.exe",
         "msedge.exe",
@@ -107,6 +107,7 @@ struct SmartSwitchEntry {
 struct SmartSwitchConfig {
     bool enabled = true;
     bool rememberCodeTable = true;
+    bool shouldAutoLearn = false;
     std::map<std::string, SmartSwitchEntry> apps;
 };
 
@@ -237,6 +238,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     SmartSwitchConfig,
     enabled,
     rememberCodeTable,
+    shouldAutoLearn,
     apps
 )
 
